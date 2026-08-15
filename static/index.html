@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECT DNS Dance</title>
+<link rel="stylesheet" href="iz.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header id="dd-toolbar">
+  <div class="brand">
+    <img class="brand-mark" src="images/ducky-small-canvas-clear-dnsdance.png" alt="DNS Dance">
+    <span class="brand-text">
+      <span class="brand-text-full">ECT DNS Dance</span>
+      <span class="brand-text-short">DNS Dance</span>
+    </span>
+    <button type="button" id="dd-mode-badge" class="dd-badge" data-act="toggle-step-mode"
+            title="Live sends a real query each time you press Next. Prefetched runs the whole walk first. Click to switch.">Live</button>
+    <span id="dd-family-badge" class="dd-badge is-quiet"
+          title="Which address family the queries use">IPv4</span>
+    <span id="dd-dnssec-badge" class="dd-badge is-quiet" hidden
+          title="DNSSEC records are being requested and shown">DNSSEC</span>
+  </div>
+
+  <div class="tools">
+    <label for="dd-name" class="dd-lbl">Name</label>
+    <input id="dd-name" class="dd-input" type="text" autocomplete="off" spellcheck="false"
+           autocapitalize="off" value="www.ohio.edu" aria-label="Name to look up">
+    <label for="dd-type" class="dd-lbl">Type</label>
+    <select id="dd-type" class="dd-sel" title="Record type">
+      <option>A</option>
+      <option>AAAA</option>
+      <option>NS</option>
+      <option>MX</option>
+      <option>TXT</option>
+      <option>SOA</option>
+      <option>CNAME</option>
+      <option>DS</option>
+      <option>DNSKEY</option>
+      <option>CAA</option>
+    </select>
+    <label for="dd-mode" class="dd-lbl">Mode</label>
+    <select id="dd-mode" class="dd-sel" title="How the question gets asked">
+      <option value="iterative">Iterative</option>
+      <option value="recursive">Recursive</option>
+      <option value="direct">Direct</option>
+    </select>
+    <button type="button" class="btn-primary" data-act="run" title="Start the walk">Run</button>
+    <div id="dd-menu-wrap">
+      <button type="button" class="btn-tertiary" id="dd-menu-btn"
+              aria-haspopup="true" aria-expanded="false" title="Menu" aria-label="Menu">&#9776;</button>
+      <nav id="dd-menu" class="dropdown-drawer" role="menu" aria-label="Menu" hidden></nav>
+    </div>
+  </div>
+</header>
+
+<div id="dd-bar">
+  <div class="dd-steps">
+    <button type="button" class="dd-sbtn" data-act="first" title="Back to the first step">|&lt;</button>
+    <button type="button" class="dd-sbtn" data-act="back" title="Previous step">&lt; Back</button>
+    <button type="button" class="dd-sbtn is-primary" data-act="next" title="Send the next query">Next &gt;</button>
+    <button type="button" class="dd-sbtn" data-act="play" title="Step automatically">Play</button>
+    <button type="button" class="dd-sbtn" data-act="reset" title="Clear and start over">Reset</button>
+  </div>
+  <span id="dd-counter" class="dd-counter">no query yet</span>
+  <div id="dd-resolvers"></div>
+  <div id="dd-score" class="dd-score"></div>
+  <div id="dd-note"><span class="dd-note-idle">Pick a name and press Run. Each step sends a real query from this server.</span></div>
+</div>
+
+<main id="dd-app" class="dd-app">
+  <section class="dd-pane dd-pane-tree" aria-label="The DNS dance">
+    <h2 class="dd-pane-title">The DNS Dance</h2>
+    <div id="dd-tree" class="dd-tree"></div>
+  </section>
+  <section class="dd-pane dd-pane-learned" aria-label="What the resolver learned">
+    <h2 class="dd-pane-title">What the resolver learned</h2>
+    <div id="dd-learned" class="dd-learned"></div>
+  </section>
+</main>
+
+<div id="dd-term" class="dd-term">
+  <div id="dd-termbar" class="dd-termbar">
+    <span class="dd-termtitle">Terminal</span>
+    <button type="button" id="dd-term-min" class="dd-term-btn" aria-label="Minimize">&#8211;</button>
+  </div>
+  <div id="dd-screen" class="dd-screen" role="log" aria-live="polite" tabindex="0"></div>
+  <div class="dd-inputline">
+    <span id="dd-prompt" class="dd-prompt">dnsdance$ </span>
+    <input id="dd-cmdline" class="dd-cmdline" type="text" autocomplete="off"
+           spellcheck="false" autocapitalize="off" aria-label="Command line">
+  </div>
+</div>
+<button type="button" id="dd-termrestore" class="dd-termrestore">Terminal</button>
+
+<footer class="dd-footer">
+  <span>dnsdance.its.ohio.edu</span>
+  <span id="dd-footer-msg"></span>
+  <span class="dd-footer-note">Queries are sent from this server, not from your browser.</span>
+</footer>
+
+<div id="dd-modal" class="dd-modal" hidden></div>
+
+<script src="src/net.js"></script>
+<script src="src/model.js"></script>
+<script src="src/steps.js"></script>
+<script src="src/render.js"></script>
+<script src="src/learned.js"></script>
+<script src="src/term.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/theme.js"></script>
+<script src="src/menu.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>

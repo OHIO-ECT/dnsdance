@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Dance Student Guide</title>
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Documentation</a>
+  <h1>Student Guide</h1>
+  <p class="subtitle">How to read the dance, and how to run it yourself.</p>
+</header>
+
+<main class="doc-body">
+
+<h2 id="start">Start here</h2>
+<p>Type a name in the box at the top, press Run, then press Next once for every
+hop. Each press sends a real DNS query from the server this page is running on.
+The sentence under the buttons says what just happened.</p>
+<p>Right arrow or space steps forward, left arrow steps back, Home returns to
+the start.</p>
+
+<h2 id="reading">Reading the diagram</h2>
+<table>
+  <tr><th>What you see</th><th>What it means</th></tr>
+  <tr><td>Your browser, bottom left</td><td>You. You asked one question and you will get one answer.</td></tr>
+  <tr><td>The box above it</td><td>Whoever does the walking. In Iterative mode that is this server, standing in for your resolver.</td></tr>
+  <tr><td>Boxes down the right</td><td>The hierarchy. Root at the top, then the TLD, then the zone you asked about.</td></tr>
+  <tr><td>Odd numbered arrows</td><td>A question going out.</td></tr>
+  <tr><td>Even numbered arrows</td><td>The response coming back.</td></tr>
+  <tr><td><code>referral</code></td><td>I do not know, but I know who does. Here is the next set of servers.</td></tr>
+  <tr><td><code>referral, no glue</code></td><td>I know who does, but I cannot tell you where they are. Go find out first.</td></tr>
+  <tr><td><code>answer</code></td><td>I am authoritative for this and here is the record.</td></tr>
+  <tr><td><code>alias</code></td><td>That name is a CNAME pointing somewhere else. The chase continues at the new name.</td></tr>
+  <tr><td><code>NXDOMAIN</code></td><td>That name does not exist. This is an answer, not a failure.</td></tr>
+  <tr><td><code>NODATA</code></td><td>The name exists but has no record of the type you asked for.</td></tr>
+  <tr><td><code>REFUSED</code></td><td>That server will not answer for this zone, usually because it was delegated the zone but never configured to serve it.</td></tr>
+  <tr><td><code>timeout</code></td><td>Nothing came back. The resolver waits, gives up, and tries a sibling.</td></tr>
+</table>
+
+<blockquote>
+Notice that no arrow ever runs between two servers on the right. Nameservers do
+not talk to each other. Every single exchange has the resolver on one end, and
+that is why the resolver is the only thing that ends up knowing the whole
+answer.
+</blockquote>
+
+<h2 id="counts">Named 13, asked 1</h2>
+<p>Above most boxes you will see a note like <code>named 13, asked 1</code>. A
+referral hands back an entire set of nameservers, and the resolver picks one.
+The other twelve are redundancy: if the one it picks is slow or broken, it moves
+to a sibling. That is why DNS keeps working when a nameserver dies.</p>
+
+<h2 id="glue">The detour</h2>
+<p>Run <code>www.ohio.edu</code> and watch step 2 carefully. The
+<code>edu</code> servers name four nameservers for <code>ohio.edu</code>, all of
+them in <code>oar.net</code>, and supply no addresses. The resolver cannot use a
+name it has no address for, so it stops, walks the tree again from the root to
+find <code>ns4.oar.net</code>, and only then returns to where it was.</p>
+<p>Those extra hops are marked <b>Detour</b> in the narration. Ohio University
+really is configured this way. Every lookup of every ohio.edu name pays this
+cost the first time.</p>
+
+<h2 id="cname">The alias that crosses a zone</h2>
+<p>Keep going on that same walk. When the <code>ohio.edu</code> server finally
+answers, it does not give an address. It gives a CNAME to
+<code>j.sni.global.fastly.net</code>, a name in a zone it knows nothing about.
+So the resolver starts over at the root for the new name.</p>
+<p>This is why a CNAME is not free, and why a CNAME at the top of a busy site is
+worth thinking about.</p>
+
+<h2 id="cache">Why the second lookup is fast</h2>
+<p>The pane on the right holds everything learned so far, with real TTLs
+counting down. At the bottom it tells you how many hops a repeat lookup would
+skip while those records are still alive.</p>
+<p>A root referral lives for two days. A TLD referral lives for two days. So the
+nine query walk you just watched is a once per two days event, and almost every
+real lookup starts partway down the tree. Run the same name twice through a
+recursive resolver and compare the times.</p>
+
+<h2 id="commands">Doing it yourself</h2>
+<p>Every step prints the command that reproduces it. Open a terminal and try
+these. They are the same queries the page just sent.</p>
+
+<pre>dig +norecurse @198.41.0.4 www.ohio.edu A
+dig +norecurse @192.5.6.30 www.ohio.edu A
+dig +trace www.ohio.edu
+dig www.ohio.edu</pre>
+
+<p>Two things to watch for on your own machine:</p>
+<ul>
+  <li><code>dig @a.root-servers.net</code> may go over IPv6 if you have it, and
+  then the <code>SERVER:</code> line will not match the address you expected.
+  Use <code>dig -4</code> or the literal address.</li>
+  <li><code>+short</code> prints nothing for a referral, because a referral has
+  no answer section. It looks like a failure and is not. Do not use
+  <code>+short</code> for the iterative steps.</li>
+</ul>
+
+<h2 id="terminal">The built in terminal</h2>
+<p>The floating terminal takes a useful subset of dig.</p>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>dig &lt;name&gt; [type]</code></td><td>Walk it from the root</td></tr>
+  <tr><td><code>dig @&lt;server&gt; &lt;name&gt;</code></td><td>Ask one server one question</td></tr>
+  <tr><td><code>dig +trace &lt;name&gt;</code></td><td>The walk, printed the way dig prints it</td></tr>
+  <tr><td><code>dig +norecurse &lt;name&gt;</code></td><td>Clear the recursion desired bit</td></tr>
+  <tr><td><code>dig +dnssec &lt;name&gt;</code></td><td>Ask for signatures and show DS, RRSIG and NSEC</td></tr>
+  <tr><td><code>dig +tcp &lt;name&gt;</code></td><td>Use TCP instead of UDP</td></tr>
+  <tr><td><code>dig +bufsize=512 &lt;name&gt;</code></td><td>Shrink the EDNS buffer until answers truncate</td></tr>
+  <tr><td><code>dig +short &lt;name&gt;</code></td><td>Just the answer data</td></tr>
+  <tr><td><code>dig -4</code> or <code>-6</code></td><td>Pick the address family</td></tr>
+  <tr><td><code>resolvers</code></td><td>The recursive resolvers this tool knows about</td></tr>
+  <tr><td><code>presets</code></td><td>The built in examples</td></tr>
+  <tr><td><code>help</code></td><td>The command list</td></tr>
+</table>
+
+<h2 id="truncation">Making a packet too big</h2>
+<p>Try <code>dig +bufsize=512 +norecurse @198.41.0.4 com NS</code>. The response
+will not fit, the server sets the truncated bit, and the query is repeated over
+TCP. Modern DNS negotiates a bigger UDP buffer with EDNS, which is why you have
+to force this to see it. Before EDNS, every answer had to fit in 512 bytes.</p>
+
+<h2 id="dnssec">DNSSEC</h2>
+<p>Turn DNSSEC on in the menu and walk <code>cloudflare.com</code>. Each referral
+carries a DS record, which is the parent vouching for the child's signing key,
+and the final answer carries an RRSIG.</p>
+<p>Now walk <code>ohio.edu</code> with type DS. The <code>edu</code> servers
+return NSEC3 records instead. That is the parent proving, with a signature, that
+<code>ohio.edu</code> has no signing key at all. A signed proof of absence is
+the part of DNSSEC most people never see.</p>
+
+</main>
+
+<footer class="page-footer">
+  <p>DNS Dance is an Izzy Tool @ ECT. J. Warren McClure School of Emerging
+  Communication Technologies, Ohio University.</p>
+</footer>
+
+</body>
+</html>

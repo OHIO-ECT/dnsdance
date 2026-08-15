@@ -1,0 +1,329 @@
+/* Toolbar, step controls, narration, and the redraw loop.
+
+   Query settings live in the URL rather than localStorage, so a lecturer can
+   paste a link that opens the exact walk they want on the projector. Only the
+   accessibility preferences persist locally, which is the house rule. */
+(function (NS) {
+  'use strict';
+
+  var els = {};
+  var opts = {
+    family: 4,
+    dnssec: false,
+    stepMode: 'live',
+    resolver: '132.235.9.75'
+  };
+  var resolvers = [];
+  var presets = [];
+
+  function $(id) { return document.getElementById(id); }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function query() {
+    return {
+      qname: els.name.value.trim(),
+      qtype: els.type.value,
+      mode: els.mode.value,
+      family: opts.family,
+      dnssec: opts.dnssec,
+      resolver: opts.resolver
+    };
+  }
+
+  function writeUrl() {
+    var q = query();
+    var p = new URLSearchParams();
+    p.set('q', q.qname);
+    if (q.qtype !== 'A') { p.set('t', q.qtype); }
+    if (q.mode !== 'iterative') { p.set('m', q.mode); }
+    if (q.family !== 4) { p.set('f', String(q.family)); }
+    if (q.dnssec) { p.set('d', '1'); }
+    if (opts.stepMode !== 'live') { p.set('s', opts.stepMode); }
+    if (q.mode !== 'iterative' && q.resolver) { p.set('r', q.resolver); }
+    var url = location.pathname + '?' + p.toString();
+    history.replaceState(null, '', url);
+  }
+
+  function readUrl() {
+    var p = new URLSearchParams(location.search);
+    if (p.get('q')) { els.name.value = p.get('q'); }
+    if (p.get('t')) { els.type.value = p.get('t'); }
+    if (p.get('m')) { els.mode.value = p.get('m'); }
+    if (p.get('f') === '6') { opts.family = 6; }
+    if (p.get('d') === '1') { opts.dnssec = true; }
+    if (p.get('s') === 'prefetched') { opts.stepMode = 'prefetched'; }
+    if (p.get('r')) { opts.resolver = p.get('r'); }
+    return !!p.get('q');
+  }
+
+  function run() {
+    var q = query();
+    if (!q.qname) {
+      note('Type a name to look up first.', true);
+      return;
+    }
+    writeUrl();
+    NS.steps.begin(q, opts.stepMode);
+  }
+
+  function note(html, bad) {
+    els.note.innerHTML = html;
+    els.note.className = bad ? 'is-bad' : '';
+  }
+
+  /* The closing line. Worth spelling out, because the number of hops is the
+     thing students are meant to walk away remembering. */
+  function summary(r) {
+    var hops = r.hops.length;
+    var mode = r.plan.mode;
+    if (mode === 'recursive') {
+      return 'Done. One question out, one answer back. The resolver did the '
+        + 'whole walk on your behalf, and you saw none of it. Run the same '
+        + 'name in Iterative mode to see what it actually took.';
+    }
+    if (mode === 'direct') {
+      return 'Done. One question, one server, one response, exactly as typed.';
+    }
+    var detours = 0;
+    var i;
+    for (i = 0; i < r.hops.length; i++) { if (r.hops[i].sub) { detours += 1; } }
+    var s = 'Done. That took ' + hops + ' real quer'
+      + (hops === 1 ? 'y' : 'ies') + ' and ' + r.elapsed() + ' ms of network '
+      + 'time, starting from nothing but the root hints.';
+    if (detours) {
+      s += ' ' + detours + ' of them were spent finding a nameserver address '
+        + 'that should have arrived as glue.';
+    }
+    return s;
+  }
+
+  function refresh() {
+    var r = NS.steps.run;
+
+    NS.render.draw(els.tree, r);
+    NS.learned.render(els.learned, r);
+
+    var max = r.maxCursor();
+    if (!r.plan) {
+      els.counter.textContent = 'no query yet';
+    } else if (r.done) {
+      els.counter.textContent = 'step ' + r.cursor + ' of ' + max;
+    } else {
+      els.counter.textContent = 'step ' + r.cursor
+        + (r.busy ? ', asking' : '');
+    }
+
+    if (r.plan) {
+      els.score.innerHTML =
+        '<span class="dd-score-item"><b>Queries</b> ' + r.hops.length + '</span>'
+        + '<span class="dd-score-item"><b>Network</b> ' + r.elapsed() + ' ms</span>'
+        + '<span class="dd-score-item"><b>Bytes</b> ' + r.bytes() + '</span>';
+    } else {
+      els.score.innerHTML = '';
+    }
+
+    if (r.error) {
+      note(esc(r.error), true);
+    } else if (r.busy) {
+      note('<span class="dd-note-idle">Sending a real query.</span>');
+    } else if (!r.plan) {
+      note('<span class="dd-note-idle">Pick a name and press Run. Each step '
+        + 'sends a real query from this server.</span>');
+    } else if (r.cursor === 0) {
+      note('<span class="dd-note-idle">Ready. Nothing has been asked yet. '
+        + 'Press Next and the first packet goes out.</span>');
+    } else if (r.cursor > r.hops.length && r.done) {
+      note(esc(summary(r)));
+    } else {
+      var hop = r.currentHop();
+      if (hop) {
+        var prefix = '';
+        if (hop.sub) { prefix = '<b>Detour.</b> '; }
+        note(prefix + esc(hop.narration || ''));
+      }
+    }
+
+    els.first.disabled = r.busy || r.cursor <= 0;
+    els.back.disabled = r.busy || r.cursor <= 0;
+    els.next.disabled = r.busy || !r.plan || r.atEnd();
+    els.play.disabled = !r.plan || r.atEnd();
+    els.play.textContent = r.playing ? 'Pause' : 'Play';
+    els.play.className = 'dd-sbtn' + (r.playing ? ' is-on' : '');
+
+    els.modeBadge.textContent = opts.stepMode === 'live' ? 'Live' : 'Prefetched';
+    els.familyBadge.textContent = opts.family === 6 ? 'IPv6' : 'IPv4';
+    els.dnssecBadge.hidden = !opts.dnssec;
+
+    renderResolvers();
+  }
+
+  function renderResolvers() {
+    if (els.mode.value === 'iterative' || !resolvers.length) {
+      els.resolvers.innerHTML = '';
+      return;
+    }
+    var out = [];
+    for (var i = 0; i < resolvers.length; i++) {
+      var r = resolvers[i];
+      out.push('<button type="button" class="dd-vbtn'
+        + (r.ip === opts.resolver ? ' is-on' : '')
+        + '" data-resolver="' + esc(r.ip) + '" title="' + esc(r.note) + '">'
+        + esc(r.label) + '</button>');
+    }
+    els.resolvers.innerHTML = out.join('');
+  }
+
+  /* A command typed in the terminal becomes the run on screen, so the picture
+     and the transcript never disagree. */
+  function adopt(res, line) {
+    var r = NS.steps.run;
+    r.reset();
+    r.plan = {
+      rows: ['.'],
+      qname: res.state ? res.state.qname : '',
+      qtype: res.state ? res.state.qtype : 'A',
+      mode: res.state ? res.state.mode : 'iterative'
+    };
+    /* Rebuild the row reservation from what the hops actually touched, since a
+       typed command did not go through /api/start. */
+    var seen = {};
+    var rows = [];
+    var t = Date.now() / 1000;
+    for (var i = 0; i < res.hops.length; i++) {
+      var z = res.hops[i].zone;
+      if (z && !seen[z]) { seen[z] = true; rows.push(z); }
+      res.hops[i].at = t;
+    }
+    if (rows.length) { r.plan.rows = rows; }
+    r.hops = res.hops;
+    r.state = res.state;
+    r.done = true;
+    r.cursor = r.hops.length;
+    refresh();
+    NS.term.print(';; the diagram now shows this walk. Use Back to step '
+      + 'through it.', 'dim');
+  }
+
+  function bind() {
+    document.addEventListener('click', function (e) {
+      var rbtn = e.target.closest ? e.target.closest('[data-resolver]') : null;
+      if (rbtn) {
+        opts.resolver = rbtn.getAttribute('data-resolver');
+        writeUrl();
+        refresh();
+        return;
+      }
+      var t = e.target.closest ? e.target.closest('[data-act]') : null;
+      if (!t) { return; }
+      var act = t.getAttribute('data-act');
+      if (act === 'run') { run(); }
+      else if (act === 'next') { NS.steps.next(); }
+      else if (act === 'back') { NS.steps.back(); }
+      else if (act === 'first') { NS.steps.first(); }
+      else if (act === 'reset') { NS.steps.run.reset(); refresh(); }
+      else if (act === 'play') { NS.steps.play(1400); }
+      else if (act === 'reask') { NS.steps.reask(); }
+      else if (act === 'toggle-step-mode') {
+        opts.stepMode = opts.stepMode === 'live' ? 'prefetched' : 'live';
+        writeUrl();
+        refresh();
+      } else if (act === 'preset') {
+        applyPreset(t.getAttribute('data-preset'));
+      }
+    });
+
+    els.name.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { run(); }
+    });
+    els.mode.addEventListener('change', function () { writeUrl(); refresh(); });
+    els.type.addEventListener('change', writeUrl);
+
+    /* Arrow keys drive the walk, so a presenter remote works. Not while the
+       focus is in a text field, or typing a name becomes impossible. */
+    document.addEventListener('keydown', function (e) {
+      var tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') { return; }
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        NS.steps.next(); e.preventDefault();
+      } else if (e.key === 'ArrowLeft') {
+        NS.steps.back(); e.preventDefault();
+      } else if (e.key === 'Home') {
+        NS.steps.first(); e.preventDefault();
+      }
+    });
+  }
+
+  function applyPreset(id) {
+    for (var i = 0; i < presets.length; i++) {
+      var p = presets[i];
+      if (p.id !== id) { continue; }
+      els.name.value = p.qname;
+      els.type.value = p.qtype;
+      els.mode.value = p.mode;
+      opts.dnssec = !!p.dnssec;
+      if (p.resolver) { opts.resolver = p.resolver; }
+      if (NS.menu && NS.menu.close) { NS.menu.close(); }
+      if (NS.modal && NS.modal.close) { NS.modal.close(); }
+      run();
+      return;
+    }
+  }
+
+  function init() {
+    els = {
+      name: $('dd-name'), type: $('dd-type'), mode: $('dd-mode'),
+      tree: $('dd-tree'), learned: $('dd-learned'), note: $('dd-note'),
+      counter: $('dd-counter'), score: $('dd-score'),
+      resolvers: $('dd-resolvers'),
+      modeBadge: $('dd-mode-badge'), familyBadge: $('dd-family-badge'),
+      dnssecBadge: $('dd-dnssec-badge'),
+      first: document.querySelector('[data-act="first"]'),
+      back: document.querySelector('[data-act="back"]'),
+      next: document.querySelector('[data-act="next"]'),
+      play: document.querySelector('[data-act="play"]')
+    };
+
+    var hadQuery = readUrl();
+    bind();
+
+    NS.net.resolvers().then(function (d) {
+      resolvers = d.resolvers || [];
+      refresh();
+    }, function () {});
+    NS.net.presets().then(function (d) {
+      presets = d.presets || [];
+    }, function () {});
+
+    refresh();
+    if (hadQuery) { run(); }
+
+    /* One second tick so the real TTLs visibly count down. Only the learned
+       pane redraws, because redrawing the diagram every second would fight
+       with the step highlight. */
+    setInterval(function () {
+      if (NS.steps.run.plan) { NS.learned.render(els.learned, NS.steps.run); }
+    }, 1000);
+
+    window.addEventListener('resize', function () {
+      NS.render.draw(els.tree, NS.steps.run);
+    });
+  }
+
+  NS.ui = {
+    init: init,
+    refresh: refresh,
+    run: run,
+    adopt: adopt,
+    opts: opts,
+    presets: function () { return presets; },
+    applyPreset: applyPreset,
+    family: function () { return opts.family; },
+    setFamily: function (f) { opts.family = f; writeUrl(); refresh(); },
+    setDnssec: function (v) { opts.dnssec = v; writeUrl(); refresh(); },
+    setStepMode: function (m) { opts.stepMode = m; writeUrl(); refresh(); }
+  };
+})(window.DnsDance = window.DnsDance || {});

@@ -1,0 +1,23 @@
+[Unit]
+Description=dnsdance (DNS Dance, live DNS resolution walkthrough)
+After=network.target
+
+[Service]
+Type=simple
+User=itsadmin
+WorkingDirectory=/home/itsadmin/dnsdance
+EnvironmentFile=/home/itsadmin/dnsdance/.env
+# One worker on purpose. The host wide queries per second limit in guard.py is
+# a module level token bucket, so a second worker would silently double the
+# ceiling. The query path is async, so one worker does not block on slow DNS.
+ExecStart=/home/itsadmin/dnsdance/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 \
+    --port 5004 \
+    --workers 1 \
+    --proxy-headers \
+    --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

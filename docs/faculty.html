@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Dance Faculty Guide</title>
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Documentation</a>
+  <h1>Faculty Guide</h1>
+  <p class="subtitle">Running it in front of a room.</p>
+</header>
+
+<main class="doc-body">
+
+<h2 id="setup">Before the lecture</h2>
+<p>Open the tool, press Run once on the default name, and let it finish. That
+warms nothing on the tool's side, because there is no cache here, but it does
+confirm the network is working before thirty people are watching.</p>
+<p>Set Step mode in the menu. <b>Live</b> sends a query the moment you press
+Next, which is the honest version and the one worth using. <b>Prefetched</b>
+runs the whole walk on Run and then steps through what came back, so nothing can
+stall mid sentence. If the room's network is unreliable, use Prefetched and say
+so.</p>
+<p>Every query setting lives in the URL, so you can prepare a link per slide and
+paste it in. <code>?q=www.ohio.edu&amp;t=A&amp;m=iterative</code> is the whole
+grammar.</p>
+
+<h2 id="examples">The examples that reliably work</h2>
+<p>These are in the menu under Examples. Each one exists to make a single point
+land.</p>
+
+<table>
+  <tr><th>Example</th><th>The point</th></tr>
+  <tr>
+    <td><code>www.ohio.edu A</code>, iterative</td>
+    <td>The full walk, and it contains both awkward cases at once: a referral
+    with no glue, and a CNAME that crosses into another zone. Nine queries.</td>
+  </tr>
+  <tr>
+    <td><code>ohio.edu NS</code>, iterative</td>
+    <td>The short honest walk. Root, TLD, done. Use this one first if the nine
+    query version is too much at once.</td>
+  </tr>
+  <tr>
+    <td><code>cloudflare.com A</code>, DNSSEC on</td>
+    <td>A DS at every level and an RRSIG on the answer. Signed end to end.</td>
+  </tr>
+  <tr>
+    <td><code>ohio.edu DS</code>, DNSSEC on</td>
+    <td>NSEC3 instead of a DS. The parent proving with a signature that the
+    child is unsigned. Our own zone is the example.</td>
+  </tr>
+  <tr>
+    <td><code>nosuchname.ohio.edu A</code></td>
+    <td>NXDOMAIN arrives with the authoritative bit set. It is an answer.</td>
+  </tr>
+  <tr>
+    <td><code>www.ohio.edu A</code>, recursive</td>
+    <td>The same name as the first example, in two arrows. Run it immediately
+    after the first and the contrast does the teaching.</td>
+  </tr>
+</table>
+
+<h2 id="beats">Where to stop and talk</h2>
+
+<h3>Step 1, the root referral</h3>
+<p>Zero records in the answer section, thirteen in authority, twenty six in
+additional. The root did not answer the question and was never going to. Ask the
+room what the root actually knows: only who runs each TLD, nothing else, and
+that is why one set of servers can front the entire namespace.</p>
+<p>Worth adding: where did we get the root's address in the first place? Not
+from DNS. From a file shipped with the resolver. The one thing DNS cannot look
+up is where to start.</p>
+
+<h3>Step 2, the missing glue</h3>
+<p>This is the moment. <code>edu</code> names four nameservers for
+<code>ohio.edu</code> and gives no address for any of them, because they all
+live in <code>oar.net</code>. Ask what a resolver is supposed to do with a name
+it cannot locate. Then press Next three times and watch it go and find one.</p>
+<p>It is worth being explicit that this is our own zone, configured this way on
+purpose, and that the alternative is putting nameservers inside
+<code>ohio.edu</code> and publishing glue for them.</p>
+
+<h3>The CNAME</h3>
+<p>The authoritative server for <code>ohio.edu</code> answers, and still cannot
+finish, because <code>www.ohio.edu</code> is an alias into
+<code>fastly.net</code>. Back to the root. This is the cost of putting a CDN
+behind a name, and it is a real design tradeoff rather than a mistake.</p>
+
+<h3>The end</h3>
+<p>Read the closing line: how many real queries, how many milliseconds. Then
+switch Mode to Recursive and press Run on the same name. Two arrows. Ask what
+happened to the other seven.</p>
+
+<h3>The right hand pane</h3>
+<p>Point at the TTLs counting down. The root referral is good for two days, so
+that nine query walk happens roughly never in practice. Almost every real lookup
+starts partway down. This is the moment caching stops being an abstraction.</p>
+
+<h2 id="dnssec">The validation demo</h2>
+<p>Switch to Recursive mode and use the resolver buttons in the status bar. Ask
+the same question of Google at 8.8.8.8 and of the campus resolver at
+132.235.9.75.</p>
+<p>Google validates DNSSEC and returns SERVFAIL for a zone whose signatures do
+not check out. The campus resolver does not validate and hands the answer over.
+Neither is broken. They have made different choices, and the difference is
+visible in one click.</p>
+
+<h2 id="honesty">What to tell students about honesty</h2>
+<p>It is worth saying plainly that this tool sends real packets and that most
+web based DNS visualisers cannot. A browser has no UDP socket, so those tools
+ask a DNS over HTTPS resolver for the nameserver set at each level and
+reconstruct a chain that looks right. They never observe a referral.</p>
+<p>DNS Dance shows the referral because it runs on a server. If a student wants
+to check that the tool is not lying, the command under every step reproduces it
+in their own terminal.</p>
+
+<h2 id="assigning">Assigning it</h2>
+<p>Some things that work as short exercises:</p>
+<ul>
+  <li>Walk your own domain and count the queries. Does your parent zone supply
+  glue?</li>
+  <li>Find a name whose walk is shorter than <code>www.ohio.edu</code> and
+  explain why.</li>
+  <li>Use <code>+bufsize=512</code> to force a truncation and describe what the
+  resolver does next.</li>
+  <li>Find a zone that is signed and one that is provably unsigned, and show the
+  record that proves it.</li>
+  <li>Run the same name twice through a recursive resolver and explain the time
+  difference using the TTLs in the right hand pane.</li>
+</ul>
+
+<h2 id="limits">Limits worth knowing</h2>
+<p>The server caps itself at twenty DNS queries per second in total and five per
+second per visitor, so a class of thirty all clicking at once will be fine but a
+script will get a plain refusal rather than a stall. Queries aimed at private
+address space are refused, so the tool cannot be pointed at the internal
+network.</p>
+<p>There is no cache on the server. Every walk starts from the root hints, which
+is why the numbers on screen are the cold path every time. Real resolvers are
+faster than this, and that is the point of the right hand pane.</p>
+
+</main>
+
+<footer class="page-footer">
+  <p>DNS Dance is an Izzy Tool @ ECT. J. Warren McClure School of Emerging
+  Communication Technologies, Ohio University.</p>
+</footer>
+
+</body>
+</html>

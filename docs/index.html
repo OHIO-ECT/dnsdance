@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Dance Documentation</title>
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+
+<header class="page-header">
+  <a class="back-link" href="../index.html">&larr; Open DNS Dance</a>
+  <h1>DNS Dance Documentation</h1>
+  <p class="subtitle">Recursive DNS resolution, live, one hop at a time.</p>
+</header>
+
+<main class="doc-body">
+
+<h2 id="what">What DNS Dance is</h2>
+<p>DNS Dance walks a real name down the real DNS hierarchy and draws each hop as
+it happens. Press Next and a query leaves this server, arrives at a root server
+or a TLD server or an authoritative server, and the referral that comes back is
+drawn on screen with the record it carried and the time it took.</p>
+<p>Nothing here is simulated. There is no fabricated world, no injected fault,
+no script. The names are real names, the servers are the servers actually
+running them today, and if a zone changes overnight the picture changes with
+it.</p>
+
+<h2 id="honest">What makes it different from a browser tool</h2>
+<p>A browser cannot send DNS. It has no UDP socket, so a page that claims to
+show you DNS resolution is really asking a DNS over HTTPS resolver for the
+nameserver list at each level and drawing a plausible chain from the answers. It
+never sees a referral, because a referral is not something a resolver hands
+back.</p>
+<p>DNS Dance runs on a server with unrestricted access to port 53. It sends the
+same queries a resolver sends, with the recursion desired bit clear, and it
+shows you the referrals as they arrive. The distinction matters, because the
+referral <em>is</em> the mechanism. Everything students need to understand about
+delegation lives in the part a browser cannot reach.</p>
+
+<h2 id="modes">The three modes</h2>
+<table>
+  <tr><th>Mode</th><th>What it sends</th><th>What you see</th></tr>
+  <tr>
+    <td><b>Iterative</b></td>
+    <td>The walk. Root, then the TLD, then the zone, recursion desired clear.</td>
+    <td>The full dance. This is the main event.</td>
+  </tr>
+  <tr>
+    <td><b>Recursive</b></td>
+    <td>One question to one recursive resolver, recursion desired set.</td>
+    <td>Two arrows. Everything else happened out of sight.</td>
+  </tr>
+  <tr>
+    <td><b>Direct</b></td>
+    <td>One question to one named server.</td>
+    <td>One exchange and the raw response, referral or refusal included.</td>
+  </tr>
+</table>
+<p>Running a name in Iterative and then the same name in Recursive is the
+clearest two minutes in the lesson. Nine arrows become two, and the difference
+is exactly the work the resolver did on the student's behalf.</p>
+
+<h2 id="dance">Reading the dance</h2>
+<p>Your browser is bottom left. The box above it is whoever is doing the
+walking, which in Iterative mode is this server acting as a resolver. The
+hierarchy stacks down the right, root at the top, the zone you asked about at
+the bottom.</p>
+<p>Arrows are numbered in the order they happened. Odd numbers go out, even
+numbers come back. Every arrow has one end on the resolver, because the resolver
+is the only thing that talks to anybody; servers in the hierarchy never talk to
+each other. That is worth saying out loud, because the shape of the diagram is
+the shape of the protocol.</p>
+<p>The label under an arrow says what came back: <code>referral</code>,
+<code>answer</code>, <code>NXDOMAIN</code>, <code>REFUSED</code>. A referral
+with no addresses attached says <code>referral, no glue</code>, and that is
+where the walk gets interesting.</p>
+
+<h2 id="glue">Glue, and why the walk sometimes stops</h2>
+<p>A parent zone delegating to a child must name the child's nameservers. If
+those nameservers live inside the child zone, the parent also has to supply
+their addresses, because otherwise you would need to ask the child where the
+child is. Those addresses are called glue.</p>
+<p>When the nameservers live somewhere else entirely, the parent supplies no
+glue, and the resolver has to suspend what it was doing and go resolve a
+nameserver's name from the root before it can carry on. Ohio University's own
+zone does exactly this: <code>edu</code> names <code>ns4.oar.net</code> for
+<code>ohio.edu</code> and gives no address, because <code>oar.net</code> is not
+inside <code>ohio.edu</code>.</p>
+<p>DNS Dance draws that detour as its own numbered hops and says so in the line
+under the buttons. It is not an error. It is the single best thing in the
+walk.</p>
+
+<h2 id="learned">The pane on the right</h2>
+<p>Every record that arrives lands in the right hand pane with its real TTL,
+counting down in real time from the moment it arrived. Step backwards and the
+knowledge disappears again, because it was learned at a step you have not taken
+yet.</p>
+<p>At the bottom the pane reports how many hops a second lookup would skip while
+those records are still alive. That is the whole argument for caching in one
+sentence, and it is measured rather than asserted.</p>
+
+<h2 id="terminal">The terminal</h2>
+<p>The floating terminal runs real queries too, and every step in the diagram
+prints the exact command that reproduces it. A student can copy a line off the
+projector into their own shell and get the same block of text back. The output
+follows real dig formatting for that reason.</p>
+<p>The typed line is parsed into structured parameters on the server and
+answered with a DNS library. It is never handed to a shell, so there is nothing
+to inject.</p>
+
+<h2 id="guides">Guides</h2>
+
+<section class="index-intro">
+  <p>Three ways in, depending on which side of the room you are on.</p>
+</section>
+
+<nav class="index-grid" aria-label="Documentation guides">
+  <a class="tile" href="student.html">
+    <strong>Student Guide</strong>
+    <span>What the diagram is telling you, what the commands mean, and how to
+    run the same walk yourself.</span>
+  </a>
+  <a class="tile" href="faculty.html">
+    <strong>Faculty Guide</strong>
+    <span>Running it in a lecture, the examples that reliably work, and the
+    points worth stopping on.</span>
+  </a>
+  <a class="tile tile-secondary" href="maintainer.html">
+    <strong>Maintainer Guide</strong>
+    <span>Architecture, the walk engine, deployment, limits, and how to verify a
+    change.</span>
+  </a>
+</nav>
+
+</main>
+
+<footer class="page-footer">
+  <p>DNS Dance is an Izzy Tool @ ECT. J. Warren McClure School of Emerging
+  Communication Technologies, Ohio University.</p>
+</footer>
+
+</body>
+</html>

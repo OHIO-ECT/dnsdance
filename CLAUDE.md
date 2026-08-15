@@ -1,0 +1,165 @@
+# CLAUDE.md
+
+Guidance for working in this repository.
+
+## 1. What this is
+
+dnsdance is a lecture tool for ITS 2300. It walks a real DNS name down the real
+hierarchy, one hop per click, and draws each referral as it arrives. It is
+hosted at <https://dnsdance.its.ohio.edu>.
+
+It is **not a game**. There is no world generation, no injected fault, no
+verdict form, no scoring, no share codes. That is DigSite, which is a different
+tool and good at it. Everything here is a real query to a real server.
+
+The interface is DigSite's, deliberately, so the two read as siblings.
+
+## 2. Hard constraints
+
+- **Real queries only.** No simulation, no canned fixtures in the shipped
+  product, no reconstruction. If a thing cannot be shown with a real packet, it
+  does not go in the diagram.
+- **The browser side is vanilla ES5.** Classic `<script>` tags under one
+  `window.DnsDance` global. No build step, no external libraries, no CDN, no ES
+  modules, no arrow functions, no template literals, no `const` or `let`, no
+  classes. Node is not installed on the host and nothing here needs it.
+- **Never shell out to `dig`.** A typed command line is parsed into structured
+  parameters and answered with dnspython. There is no injection surface and it
+  stays that way.
+- **One uvicorn worker.** The host wide rate limit in `guard.py` is a module
+  level token bucket. Two workers silently doubles the ceiling. The unit file
+  says so; keep the query path async so one worker does not block.
+- **Only accessibility preferences persist in `localStorage`**
+  (`dnsdance.theme`, `dnsdance.hivis`, `dnsdance.header`). Query state lives in
+  the URL, so a link opens the exact walk it promises.
+- **No em dash, no en dash, no ellipsis.** Not in code, comments, UI text or
+  docs, and not as HTML entities or three periods either. Use a hyphen, a comma,
+  parentheses, or the word "to". `tests/scan.py` enforces this.
+- **ASCII safe text inside the SVG.** The diagram has to survive a PNG export
+  and a PDF page. No arrow glyphs, no box drawing.
+- **`:root` defines the full light palette**, `html[data-theme="dark"]`
+  redefines it, and the same block is duplicated under `prefers-color-scheme` so
+  Auto follows the system. Never define a colour only inside a media query.
+
+## 3. Layout
+
+```
+app/query.py     the only socket. One question, one server, no recursion
+app/walk.py      the walk. Classification, next hop, glue detours, CNAMEs. The core
+app/fmt.py       dig shaped output from a dnspython message
+app/cmd.py       typed command line into structured parameters, never a shell
+app/guard.py     token buckets, target and name validation, caps
+app/models.py    request schemas
+app/main.py      routes, presets, resolver list, state sanitising
+static/index.html   structure plus ordered script tags
+static/styles.css   the DigSite design system
+static/iz.css       vendored copy of the shared ECT stylesheet
+static/src/net.js       fetch wrappers
+static/src/model.js     hops into nodes and numbered arrows, row allocation
+static/src/steps.js     the cursor, both stepping models, the step cache
+static/src/render.js    the SVG with progressive reveal
+static/src/learned.js   the right hand pane, live TTL countdown
+static/src/term.js      terminal drag, resize, history
+static/src/ui.js        toolbar, step controls, narration, URL sync
+static/src/theme.js     theme, high visibility, header hide
+static/src/menu.js      drawer and modals
+static/src/app.js       boot
+docs/            index, student, faculty, maintainer
+deploy/          systemd unit and nginx vhost
+tests/           unit, live, scan, shot
+```
+
+`walk.py` and `model.js` are the files that earn comments. Everything else is
+DOM or plumbing.
+
+## 4. Invariants
+
+These are load bearing. Breaking one produces a subtly wrong lecture rather than
+an obvious crash.
+
+1. **The server holds no session state.** The browser posts the walk state back
+   on every step. `_sanitize` in `main.py` revalidates every address and bound,
+   because that blob is untrusted input.
+2. **The walk logic exists exactly once**, in `walk.py`. The browser drives the
+   walk but never decides a next hop. If you find yourself computing one in
+   JavaScript, stop: that is a second implementation and it will drift.
+3. **Rows are allocated lazily and never renumbered.** A zone gets a row the
+   first time the walk reaches it and keeps it forever. Nothing is compacted or
+   reordered, which is what keeps the picture still while a class is watching.
+   Reserving rows from the query name's ancestry up front was tried and is
+   worse: it leaves a permanent gap for every ancestor that never hosts a
+   nameserver, and `www.ohio.edu` is exactly such a name.
+4. **Nodes are keyed on zone plus address, not address alone.**
+   `a.edu-servers.net` and `a.gtld-servers.net` are both 192.5.6.30. Keying on
+   the address collapses two levels of the hierarchy into one box and loses the
+   delegation the tool exists to show. Each box names the zone it answers for,
+   so two boxes with the same address do not read as a bug.
+5. **Chain ids only ever increase.** A glue detour opens a chain and resuming
+   restores the previous id, so a counter that decrements will hand the same id
+   to a later alias.
+6. **Steps already taken are never re-sent.** `steps.js` snapshots the walk
+   state as it stood *before* each hop; by the time a hop is in the list the
+   state has moved past it, so re-asking from the state after it sends the
+   following question instead. Only live stepping fills those snapshots, so
+   re-ask is live only.
+7. **A CNAME answered completely in one message is an answer, not a chase.** A
+   recursive resolver returns the alias and the target's record together.
+   Treating that as an unfinished CNAME sends the walk back to the root for a
+   name that was already resolved.
+8. **Failure stays specific.** REFUSED from a lame server and a timeout from a
+   dead one must not collapse into one state. On failover, report the last real
+   failure rather than the last attempt.
+
+## 5. Verification
+
+```bash
+.venv/bin/python -m pytest tests/test_unit.py -q   # offline, always green
+.venv/bin/python -m pytest tests/test_live.py -q   # real servers
+.venv/bin/python tests/scan.py                     # house rules
+.venv/bin/python tests/shot.py www.ohio.edu --steps 11 --every
+```
+
+`tests/shot.py` drives the real page in headless Chromium through Playwright
+(a Python package, so still no Node) and writes a screenshot per step. **Read
+the PNGs.** A zero exit code says the script ran, not that the diagram drew.
+
+The live tests assert facts about the actual internet and will fail if a zone
+changes. That is the intent. Check whether the delegation really moved before
+assuming the code broke.
+
+Acceptance cases worth keeping working:
+
+- `www.ohio.edu A` iterative: 9 queries, one glue detour, one CNAME restart
+- `www.ohio.edu A` recursive: exactly 1 query
+- `cloudflare.com A` with DNSSEC: DS at every level, RRSIG on the answer
+- `ohio.edu DS` with DNSSEC: NSEC3, state `proven-unsigned`
+- `com NS` with `bufsize=0`: truncates and retries over TCP
+
+## 6. Standing rules
+
+1. **Do not commit unless asked.** `git-go.sh` is the user's to run.
+2. **Comment non obvious mechanics only.** `walk.py` and `model.js` earn
+   comments because the invariants they hold are not visible from the code. The
+   DOM files do not.
+3. **Keep the `TODO.md` Remaining table sorted by tier**, S to L, then by ID
+   within a tier. Re-sort on every edit. The same order applies when summarising
+   it in chat.
+4. **No build order opinion.** Do not lead a backlog with a hardest first
+   ordering. If a sequence is genuinely required, surface the dependency, not
+   the difficulty.
+5. **Images live in `static/images/` and are referenced relatively.** The brand
+   mark follows the house convention `ducky-small-canvas-clear-<tool>.png`.
+6. **`iz.css` is vendored, not authored here.** It is a copy of
+   `OHIO-ECT/izzy-tools` at `iz/iz.css`. DigSite links `../iz.css` from a shared
+   docroot; dnsdance sits at its own domain root so the relative path cannot
+   work. Do not reformat it, and `tests/scan.py` exempts it from the dash rule.
+
+## 7. Rejected, do not reintroduce
+
+- **A server side cache.** It would make the tool faster and the lesson worse.
+  The cold path is the point; the right hand pane is where warmth is discussed.
+- **Simulated worlds, faults, scoring, verdicts, share codes.** That is DigSite.
+- **Zone file or `named.conf` parsing.** Different tool.
+- **Wire level packet layout.** That is Bytewise.
+- **Shelling out to `dig`.** See the hard constraints.
+- **A second implementation of the walk in JavaScript.** See invariant 2.

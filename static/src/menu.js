@@ -1,0 +1,280 @@
+/* The hamburger drawer and the modals.
+
+   Same machinery as DigSite: the drawer is rebuilt on every open so its state
+   pills are always current, sub drawers render inline with one open at a time,
+   and every click is handled by one delegated listener on [data-act]. */
+(function (NS) {
+  'use strict';
+
+  var drawer, btn;
+  var SUBS = ['settings', 'docs'];
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function row(act, label, pill, role, title) {
+    return '<button type="button" class="drawer-item drawer-toggle" data-act="'
+      + act + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>'
+      + '<span>' + esc(label) + '</span>'
+      + '<span class="drawer-toggle-state" data-role="' + role + '">'
+      + esc(pill) + '</span></button>';
+  }
+
+  function item(act, label, title, cls) {
+    return '<button type="button" class="drawer-item' + (cls ? ' ' + cls : '')
+      + '" data-act="' + act + '"'
+      + (title ? ' title="' + esc(title) + '"' : '') + '>'
+      + esc(label) + '</button>';
+  }
+
+  function link(href, label, title) {
+    return '<a class="drawer-item" href="' + href + '" target="_blank" '
+      + 'rel="noopener"' + (title ? ' title="' + esc(title) + '"' : '') + '>'
+      + esc(label) + '</a>';
+  }
+
+  function submenu(id, label, body) {
+    return '<button type="button" class="drawer-item drawer-submenu-toggle" '
+      + 'data-act="sub-' + id + '" aria-expanded="false" '
+      + 'aria-controls="dd-sub-' + id + '">'
+      + '<span>' + esc(label) + '</span>'
+      + '<span class="drawer-submenu-chev" aria-hidden="true">&#9656;</span>'
+      + '</button>'
+      + '<div id="dd-sub-' + id + '" class="dropdown-drawer dd-subdrawer" '
+      + 'hidden role="menu" aria-label="' + esc(label) + '">' + body + '</div>';
+  }
+
+  function section(t) { return '<div class="drawer-section">' + esc(t) + '</div>'; }
+
+  function menuHtml() {
+    var o = NS.ui.opts;
+    var out = [];
+
+    out.push(section('This query'));
+    out.push(row('toggle-step-mode', 'Step mode',
+      o.stepMode === 'live' ? 'Live' : 'Prefetched', 'dd-stepmode-state',
+      'Live sends a query when you press Next. Prefetched runs the walk first.'));
+    out.push(row('toggle-family', 'Address family',
+      o.family === 6 ? 'IPv6' : 'IPv4', 'dd-family-state',
+      'This server has IPv6, so without this the root would be reached over v6'));
+    out.push(row('toggle-dnssec', 'DNSSEC', o.dnssec ? 'On' : 'Off',
+      'dd-dnssec-state',
+      'Set the DO bit and show DS, RRSIG and NSEC records as the walk descends'));
+    out.push(item('reask', 'Ask this step again',
+      'Send this one query again instead of reusing the response'));
+
+    out.push(section('Lecture'));
+    out.push(item('presets', 'Examples', 'Walks that reliably show one thing'));
+    out.push(item('copy-link', 'Copy the link to this query'));
+
+    out.push(section('Appearance'));
+    out.push(row('cycle-dark-mode', 'Dark Mode', 'Auto', 'dd-theme-state'));
+    out.push(submenu('settings', 'Settings',
+      row('hivis', 'High Visibility', 'Off', 'dd-hivis-state')
+      + row('header', 'Header', 'Shown', 'dd-header-state')
+      + item('clear-local', 'Clear Local Data', null, 'is-danger')));
+
+    out.push(section('Help'));
+    out.push(item('getting-started', 'Getting Started'));
+    out.push(submenu('docs', 'Docs',
+      link('docs/index.html', 'Documentation')
+      + link('docs/student.html', 'Student Guide')
+      + link('docs/faculty.html', 'Faculty Guide')
+      + link('docs/maintainer.html', 'Maintainer Guide')));
+    out.push(item('about', 'About'));
+
+    return out.join('');
+  }
+
+  function rebuild() {
+    drawer.innerHTML = menuHtml();
+    NS.theme.refreshBadges();
+  }
+
+  function open(on) {
+    if (on) { rebuild(); }
+    drawer.hidden = !on;
+    btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (!on) { closeSubs(null); }
+  }
+
+  function closeSubs(keep) {
+    for (var i = 0; i < SUBS.length; i++) {
+      var id = SUBS[i];
+      if (id === keep) { continue; }
+      var body = document.getElementById('dd-sub-' + id);
+      var toggle = document.querySelector('[data-act="sub-' + id + '"]');
+      if (body) { body.hidden = true; }
+      if (toggle) {
+        toggle.classList.remove('is-open');
+        toggle.setAttribute('aria-expanded', 'false');
+      }
+    }
+  }
+
+  function toggleSub(id) {
+    var body = document.getElementById('dd-sub-' + id);
+    var toggle = document.querySelector('[data-act="sub-' + id + '"]');
+    if (!body) { return; }
+    var show = body.hidden;
+    closeSubs(show ? id : null);
+    body.hidden = !show;
+    if (toggle) {
+      toggle.classList.toggle('is-open', show);
+      toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
+    }
+  }
+
+  function showModal(html) {
+    var box = document.getElementById('dd-modal');
+    box.innerHTML = '<div class="dd-modal-card" role="dialog" aria-modal="true">'
+      + html
+      + '<div class="dd-modal-row"><button type="button" class="dd-btn '
+      + 'is-primary" data-act="modal-close">Close</button></div></div>';
+    box.hidden = false;
+  }
+
+  function closeModal() {
+    var box = document.getElementById('dd-modal');
+    box.hidden = true;
+    box.innerHTML = '';
+  }
+
+  function presetsModal() {
+    var list = NS.ui.presets();
+    if (!list.length) {
+      showModal('<h2>Examples</h2><p class="dd-muted">Still loading.</p>');
+      return;
+    }
+    var out = ['<h2>Examples</h2>',
+      '<p class="dd-muted">Each of these reliably shows one thing. They are '
+      + 'real names on the real internet, so what comes back is whatever is '
+      + 'true today.</p>',
+      '<div class="dd-preset-list">'];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      out.push('<button type="button" class="dd-preset" data-act="preset" '
+        + 'data-preset="' + esc(p.id) + '">'
+        + '<b>' + esc(p.label) + '</b>'
+        + '<code>' + esc(p.qname + ' ' + p.qtype + ', ' + p.mode) + '</code><br>'
+        + '<span>' + esc(p.note) + '</span></button>');
+    }
+    out.push('</div>');
+    showModal(out.join(''));
+  }
+
+  function gettingStarted() {
+    showModal('<h2>Getting Started</h2>'
+      + '<p>Type a name, press Run, then press Next once for every hop. Each '
+      + 'press sends a real DNS query from this server and draws the answer as '
+      + 'it arrives. The line under the buttons says what just happened.</p>'
+      + '<h3>The three modes</h3>'
+      + '<p><b>Iterative</b> is the dance: root, then the TLD, then the zone '
+      + 'itself, following real referrals. <b>Recursive</b> asks one resolver '
+      + 'and gets one answer, which is what your laptop actually does. '
+      + '<b>Direct</b> points one question at one server.</p>'
+      + '<p>Running the same name in Iterative and then Recursive is the whole '
+      + 'lesson in two clicks.</p>'
+      + '<h3>In your own terminal</h3>'
+      + '<p>Every step prints the exact command that reproduces it. Try:</p>'
+      + '<pre class="dd-pre">dig +norecurse @198.41.0.4 www.ohio.edu A\n'
+      + 'dig +trace www.ohio.edu</pre>'
+      + '<h3>Keys</h3>'
+      + '<p>Right arrow or space steps forward, left arrow steps back, Home '
+      + 'returns to the start. A presenter remote usually sends those.</p>');
+  }
+
+  function about() {
+    showModal('<h2>About</h2>'
+      + '<p><b>DNS Dance</b> is an Izzy Tool @ ECT.</p>'
+      + '<p>Dr. Douglas R. Bowie<br>'
+      + 'J. Warren McClure School of Emerging Communication Technologies<br>'
+      + '<a href="https://www.ohio.edu" target="_blank" rel="noopener">Ohio '
+      + 'University</a></p>'
+      + '<p>Queries are sent from this server over UDP and TCP port 53, '
+      + 'directly to the nameservers shown. Nothing is sent from your browser, '
+      + 'and no query is logged against you.</p>'
+      + '<p class="dd-muted">Copyright 2026 Douglas R. Bowie. All rights '
+      + 'reserved.</p>');
+  }
+
+  function copyLink() {
+    var url = location.href;
+    var done = function () {
+      var msg = document.getElementById('dd-footer-msg');
+      if (msg) {
+        msg.textContent = 'link copied';
+        setTimeout(function () { msg.textContent = ''; }, 2000);
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done, done);
+    } else {
+      done();
+    }
+  }
+
+  function init() {
+    drawer = document.getElementById('dd-menu');
+    btn = document.getElementById('dd-menu-btn');
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      open(drawer.hidden);
+    });
+
+    document.addEventListener('click', function (e) {
+      var t = e.target.closest ? e.target.closest('[data-act]') : null;
+
+      if (!t && !drawer.hidden && !drawer.contains(e.target)
+          && e.target !== btn) {
+        open(false);
+        return;
+      }
+      if (!t) { return; }
+      var act = t.getAttribute('data-act');
+
+      if (act.indexOf('sub-') === 0) {
+        toggleSub(act.slice(4));
+        return;
+      }
+      if (act === 'cycle-dark-mode') { NS.theme.cycle(); return; }
+      if (act === 'hivis') { NS.theme.toggleHivis(); return; }
+      if (act === 'header') { NS.theme.toggleHeader(); return; }
+      if (act === 'clear-local') {
+        NS.theme.clearLocal();
+        location.reload();
+        return;
+      }
+      if (act === 'toggle-family') {
+        NS.ui.setFamily(NS.ui.opts.family === 6 ? 4 : 6);
+        rebuild();
+        return;
+      }
+      if (act === 'toggle-dnssec') {
+        NS.ui.setDnssec(!NS.ui.opts.dnssec);
+        rebuild();
+        return;
+      }
+      if (act === 'toggle-step-mode') { rebuild(); return; }
+      if (act === 'presets') { open(false); presetsModal(); return; }
+      if (act === 'getting-started') { open(false); gettingStarted(); return; }
+      if (act === 'about') { open(false); about(); return; }
+      if (act === 'copy-link') { copyLink(); open(false); return; }
+      if (act === 'modal-close') { closeModal(); return; }
+      if (act === 'reask') { open(false); return; }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') { return; }
+      var box = document.getElementById('dd-modal');
+      if (box && !box.hidden) { closeModal(); return; }
+      if (!drawer.hidden) { open(false); }
+    });
+  }
+
+  NS.menu = { init: init, close: function () { open(false); } };
+  NS.modal = { show: showModal, close: closeModal };
+})(window.DnsDance = window.DnsDance || {});

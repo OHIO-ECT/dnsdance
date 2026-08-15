@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Dance Maintainer Guide</title>
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Documentation</a>
+  <h1>Maintainer Guide</h1>
+  <p class="subtitle">Architecture, invariants, deployment, verification.</p>
+</header>
+
+<main class="doc-body">
+
+<h2 id="shape">The shape of it</h2>
+<pre>browser --HTTPS--&gt; nginx (TLS, certbot) --&gt; 127.0.0.1:5004 uvicorn/FastAPI
+                                                  |
+                                                  +-- dnspython --UDP/53--&gt; the internet</pre>
+<p>The browser side is vanilla ES5 under one <code>window.DnsDance</code>
+global, classic script tags, no build step, no external libraries, no CDN. Node
+is not installed on the host and nothing here needs it.</p>
+
+<h2 id="files">Files</h2>
+<table>
+  <tr><th>Path</th><th>Job</th></tr>
+  <tr><td><code>app/query.py</code></td><td>The only socket in the tool. One question, one server, no recursion.</td></tr>
+  <tr><td><code>app/walk.py</code></td><td>The walk. Classification, next hop selection, glue detours, CNAME restarts. <b>The core.</b></td></tr>
+  <tr><td><code>app/fmt.py</code></td><td>dig shaped output from a dnspython message.</td></tr>
+  <tr><td><code>app/cmd.py</code></td><td>Parses a typed command line into structured parameters. Never a shell.</td></tr>
+  <tr><td><code>app/guard.py</code></td><td>Token buckets, target validation, name validation, caps.</td></tr>
+  <tr><td><code>app/main.py</code></td><td>Routes, presets, resolver list, state sanitising.</td></tr>
+  <tr><td><code>static/src/model.js</code></td><td>Hops into nodes and numbered arrows. Row and column allocation.</td></tr>
+  <tr><td><code>static/src/render.js</code></td><td>The SVG, with progressive reveal.</td></tr>
+  <tr><td><code>static/src/steps.js</code></td><td>The cursor, the two stepping models, the step cache.</td></tr>
+  <tr><td><code>static/src/learned.js</code></td><td>The right hand pane and its live TTL countdown.</td></tr>
+</table>
+<p><code>walk.py</code> and <code>model.js</code> are the two files that earn
+comments. Everything else is DOM or plumbing.</p>
+
+<h2 id="invariants">Invariants</h2>
+
+<h3>The server holds no session state</h3>
+<p>The browser posts the walk state back on every step. That is why this runs
+correctly with any number of workers, and why a reload never resumes half a
+walk. The state arriving from the browser is untrusted: <code>_sanitize</code>
+in <code>main.py</code> revalidates every address and every bound before it is
+used.</p>
+
+<h3>The walk logic exists once</h3>
+<p>Deciding what to ask next lives in <code>walk.py</code> and nowhere else. The
+browser drives the walk but never interprets the state blob beyond display. If
+you find yourself computing a next hop in JavaScript, stop: that is a second
+implementation and it will drift.</p>
+
+<h3>Rows are allocated lazily and never renumbered</h3>
+<p>A zone gets a row the first time the walk reaches it, and keeps it. Nothing
+is ever compacted or reordered, which is what stops the diagram jumping while a
+class is watching it. Reserving rows from the query name's ancestry up front was
+tried and is worse: it leaves a permanent gap for every ancestor that never
+hosts a nameserver, and <code>www.ohio.edu</code> is exactly such a name.</p>
+
+<h3>Nodes are keyed on zone plus address</h3>
+<p>Not address alone. <code>a.edu-servers.net</code> and
+<code>a.gtld-servers.net</code> are both 192.5.6.30, so the same machine serves
+both <code>edu</code> and <code>net</code>. Keying on the address collapses two
+levels of the hierarchy into one box and loses the delegation the tool exists to
+show. The role line on each box names the zone it is answering for, so two boxes
+with the same address do not read as a bug.</p>
+
+<h3>Steps already taken are never re-sent</h3>
+<p>Back and forward replay from the list. <code>steps.js</code> keeps a snapshot
+of the walk state as it stood <em>before</em> each hop, because by the time a
+hop is in the list the state has moved past it, and re-asking from the state
+after it would send the following question instead. Only live stepping fills
+those snapshots in, so re-ask is offered only in live mode.</p>
+
+<h3>One worker, on purpose</h3>
+<p>The host wide rate limit is a module level token bucket, which is correct
+only because <code>--workers 1</code>. If that ever becomes two, the host limit
+silently doubles. The unit file says so in a comment. Keep the query path async
+so a single worker does not block: <code>query.py</code> uses asyncio sockets
+throughout.</p>
+
+<h2 id="limits">Limits and safety</h2>
+<table>
+  <tr><th>Limit</th><th>Value</th><th>Why</th></tr>
+  <tr><td>Host queries per second</td><td>20 sustained, burst 40</td><td>The tool is a public URL that sends DNS on request</td></tr>
+  <tr><td>Per client</td><td>5 per second, burst 10</td><td>One script must not eat the room's budget</td></tr>
+  <tr><td>Query timeout</td><td>2 s default, 5 s cap</td><td>A stalled step is a stalled lecture</td></tr>
+  <tr><td>Hops per walk</td><td>24</td><td>Loop backstop</td></tr>
+  <tr><td>CNAMEs</td><td>8</td><td>Alias loop backstop</td></tr>
+  <tr><td>Nameserver lookups</td><td>3</td><td>Glue detour recursion backstop</td></tr>
+  <tr><td>Private address targets</td><td>Refused</td><td>Otherwise the tool probes the internal network from a public URL</td></tr>
+</table>
+<p>127.0.0.53 and 127.0.0.54 are allowed through the private address rule on
+purpose: the local stub is a useful demo and cannot reach anything the tool
+could not already reach. Set <code>DNSDANCE_ALLOW_PRIVATE=1</code> to lift the
+rule entirely, which you should not do on the public host.</p>
+
+<h2 id="deploy">Deployment</h2>
+<pre>sudo cp deploy/dnsdance.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now dnsdance
+
+sudo cp deploy/nginx-dnsdance.conf /etc/nginx/sites-available/dnsdance
+sudo ln -sf /etc/nginx/sites-available/dnsdance /etc/nginx/sites-enabled/
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx
+
+sudo certbot certonly --webroot -w /var/www/certbot -d dnsdance.its.ohio.edu \
+  --key-type ecdsa --email bowie@ohio.edu --agree-tos --non-interactive</pre>
+<p>Port 5004 on loopback. Certbot parameters match every other host on this box:
+webroot authenticator, <code>/var/www/certbot</code>, ecdsa keys, reload nginx
+on renew.</p>
+
+<h2 id="verify">Verifying a change</h2>
+
+<h3>Unit tests, no network</h3>
+<pre>.venv/bin/python -m pytest tests/test_unit.py -q</pre>
+<p>Classification, name validation, target validation, token buckets, command
+parsing, dig formatting. These run offline and are the ones to keep green.</p>
+
+<h3>Live tests, real servers</h3>
+<pre>.venv/bin/python -m pytest tests/test_live.py -q</pre>
+<p>Asserts facts about the real hierarchy: the root returns a referral with 13
+nameservers, full glue and an empty answer section; <code>edu</code> returns the
+<code>ohio.edu</code> nameserver set with <b>no</b> glue; the
+<code>ohio.edu</code> servers answer authoritatively with a CNAME into
+<code>fastly.net</code>; <code>cloudflare.com</code> carries a DS at
+<code>com</code>; <code>ohio.edu</code> is NSEC3 proven unsigned.</p>
+<p>These fail if the internet changes, which is the intent. If they start
+failing, check whether the zone really did change before assuming the code
+broke.</p>
+
+<h3>The browser</h3>
+<pre>.venv/bin/python tests/shot.py www.ohio.edu --steps 11 --every
+.venv/bin/python tests/shot.py cloudflare.com --dnssec --dark</pre>
+<p>Playwright is a Python package, so no Node is needed. The script drives the
+real page, writes a screenshot per step to <code>tests/shots/</code>, and prints
+every console error. <b>Read the PNGs.</b> Checking that the script exited zero
+is not the same as checking that the diagram drew.</p>
+
+<h3>Shipped file scan</h3>
+<pre>.venv/bin/python tests/scan.py</pre>
+<p>Balanced braces, no external http references, and no em dash, en dash or
+ellipsis anywhere in the shipped files.</p>
+
+<h2 id="rules">House rules</h2>
+<ol>
+  <li>No em dash, no en dash, no ellipsis, anywhere, including HTML entities.
+  Use a hyphen, a comma, parentheses, or the word "to".</li>
+  <li>ASCII safe text inside the SVG. The diagram has to survive a PNG export
+  and a PDF page.</li>
+  <li>Vanilla ES5 in <code>static/src</code>. No arrow functions, no template
+  literals, no classes, no modules, no libraries, no CDN.</li>
+  <li><code>:root</code> defines the full light palette,
+  <code>html[data-theme="dark"]</code> redefines it, and the same block is
+  duplicated under <code>prefers-color-scheme</code>. Never define a colour only
+  inside a media query.</li>
+  <li>Only accessibility preferences persist in localStorage. Query state lives
+  in the URL.</li>
+  <li>Comment non obvious mechanics only.</li>
+  <li>Do not commit unless asked. <code>git-go.sh</code> is the user's to
+  run.</li>
+</ol>
+
+<h2 id="notrying">Things deliberately not done</h2>
+<ul>
+  <li><b>No server side cache.</b> Every walk starts cold from the root hints.
+  A cache would make the tool faster and the lesson worse, because the whole
+  point is watching the full path at least once.</li>
+  <li><b>No zone file or named.conf parsing.</b> Different tool.</li>
+  <li><b>No wire level packet layout.</b> That is Bytewise.</li>
+  <li><b>No simulated worlds, faults, scoring or share codes.</b> That is
+  DigSite, and it is good at it. This tool is real queries only.</li>
+  <li><b>No shelling out to dig.</b> The typed line is parsed into parameters
+  and answered with dnspython. There is no injection surface, and it stays that
+  way.</li>
+</ul>
+
+</main>
+
+<footer class="page-footer">
+  <p>DNS Dance is an Izzy Tool @ ECT. J. Warren McClure School of Emerging
+  Communication Technologies, Ohio University.</p>
+</footer>
+
+</body>
+</html>
