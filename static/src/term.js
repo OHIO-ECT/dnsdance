@@ -106,10 +106,16 @@
     min.addEventListener('click', function () {
       box.classList.add('is-min');
       restore.classList.add('is-on');
+      /* The diagram reserves room for the terminal. Minimised, it does not
+         need to, and the walk gets the whole pane. */
+      document.documentElement.classList.add('dd-term-min');
+      if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
     });
     restore.addEventListener('click', function () {
       box.classList.remove('is-min');
       restore.classList.remove('is-on');
+      document.documentElement.classList.remove('dd-term-min');
+      if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
       input.focus();
     });
 

@@ -31,6 +31,123 @@
 
   var SVGNS = 'http://www.w3.org/2000/svg';
 
+  /* The camera.
+
+     Two layers, deliberately. The inner stage is placed by the auto fit, which
+     crops to whatever has been drawn so far. The outer view carries the user's
+     zoom and pan and survives a redraw, because the SVG is rebuilt from
+     scratch on every step and a transform living on the stage would be thrown
+     away with it.
+
+     The moment the user touches the zoom, the fit basis freezes. Left live, the
+     bounding box would grow as each new server appeared and the whole diagram
+     would slide out from under someone who had zoomed in to look at one
+     exchange. Freezing means new content can fall outside the frame, which is
+     what Fit is for. */
+  var view = { s: 1, tx: 0, ty: 0, manual: false, cam: null };
+  var viewG = null;
+  var MIN_S = 0.25, MAX_S = 6;
+
+  function applyView() {
+    if (viewG) {
+      viewG.setAttribute('transform', 'translate(' + view.tx + ',' + view.ty
+        + ') scale(' + view.s + ')');
+    }
+    var out = document.getElementById('dd-zoom-level');
+    if (out) { out.textContent = Math.round(view.s * 100) + '%'; }
+  }
+
+  function resetView() {
+    view.s = 1; view.tx = 0; view.ty = 0;
+    view.manual = false; view.cam = null;
+    applyView();
+  }
+
+  /* Zoom about a fixed point, so whatever is under the pointer stays under it. */
+  function zoomAt(px, py, factor) {
+    var s0 = view.s;
+    var s1 = Math.max(MIN_S, Math.min(MAX_S, s0 * factor));
+    if (s1 === s0) { return; }
+    view.tx = px - (px - view.tx) * (s1 / s0);
+    view.ty = py - (py - view.ty) * (s1 / s0);
+    view.s = s1;
+    view.manual = true;
+    applyView();
+  }
+
+  function zoomBy(factor) {
+    var cam = view.cam;
+    if (!cam) { return; }
+    zoomAt(cam.w / 2, cam.h / 2, factor);
+  }
+
+  /* Client pixels into the coordinate system the view transform lives in. */
+  function toView(svg, clientX, clientY) {
+    var m = svg.getScreenCTM();
+    if (!m) { return null; }
+    var pt = svg.createSVGPoint();
+    pt.x = clientX; pt.y = clientY;
+    return pt.matrixTransform(m.inverse());
+  }
+
+  function initView(host) {
+    if (!host) { return; }
+
+    host.addEventListener('wheel', function (e) {
+      var svg = host.querySelector('svg');
+      if (!svg) { return; }
+      e.preventDefault();
+      var p = toView(svg, e.clientX, e.clientY);
+      if (!p) { return; }
+      zoomAt(p.x, p.y, e.deltaY < 0 ? 1.12 : 1 / 1.12);
+    }, { passive: false });
+
+    var panning = false, lastX = 0, lastY = 0, moved = false;
+
+    host.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) { return; }
+      panning = true; moved = false;
+      lastX = e.clientX; lastY = e.clientY;
+      host.setPointerCapture(e.pointerId);
+    });
+
+    host.addEventListener('pointermove', function (e) {
+      if (!panning) { return; }
+      var svg = host.querySelector('svg');
+      if (!svg) { return; }
+      var m = svg.getScreenCTM();
+      if (!m) { return; }
+      /* Convert the pixel delta into view units so panning tracks the pointer
+         at any zoom and at any window size. */
+      var kx = (m.a || 1), ky = (m.d || 1);
+      var dx = (e.clientX - lastX) / kx;
+      var dy = (e.clientY - lastY) / ky;
+      if (Math.abs(e.clientX - lastX) > 2 || Math.abs(e.clientY - lastY) > 2) {
+        moved = true;
+      }
+      lastX = e.clientX; lastY = e.clientY;
+      view.tx += dx; view.ty += dy;
+      view.manual = true;
+      host.classList.add('is-panning');
+      applyView();
+    });
+
+    function endPan(e) {
+      if (!panning) { return; }
+      panning = false;
+      host.classList.remove('is-panning');
+      try { host.releasePointerCapture(e.pointerId); } catch (ignore) {}
+    }
+    host.addEventListener('pointerup', endPan);
+    host.addEventListener('pointercancel', endPan);
+    host.addEventListener('dblclick', function () { fit(); });
+  }
+
+  function fit() {
+    resetView();
+    if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
+  }
+
   function el(name, attrs) {
     var node = document.createElementNS(SVGNS, name);
     if (attrs) {
@@ -337,8 +454,12 @@
     defs.appendChild(marker);
     svg.appendChild(defs);
 
+    /* The user's zoom and pan wrap the auto fitted stage, so a redraw replaces
+       the stage without disturbing where the user is looking. */
+    viewG = el('g', { 'class': 'dd-view' });
+    svg.appendChild(viewG);
     var stage = el('g');
-    svg.appendChild(stage);
+    viewG.appendChild(stage);
 
     var placed = {};
     var box = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
@@ -432,18 +553,38 @@
       return;
     }
 
+    /* While the user is zoomed in, keep the fit that was in force when they
+       took over. Recomputing it would slide the diagram every time a new
+       server appeared. */
+    if (!view.manual || !view.cam) {
+      view.cam = {
+        ox: PAD - box.x0,
+        oy: PAD - box.y0,
+        w: (box.x1 - box.x0) + PAD * 2,
+        h: (box.y1 - box.y0) + PAD * 2
+      };
+    }
+    var cam = view.cam;
+
     stage.setAttribute('transform',
-      'translate(' + (PAD - box.x0) + ',' + (PAD - box.y0) + ')');
-    var w = (box.x1 - box.x0) + PAD * 2;
-    var h = (box.y1 - box.y0) + PAD * 2;
-    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      'translate(' + cam.ox + ',' + cam.oy + ')');
+    svg.setAttribute('viewBox', '0 0 ' + cam.w + ' ' + cam.h);
     svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
     svg.setAttribute('width', '100%');
     svg.setAttribute('style', 'max-height:100%');
 
     host.innerHTML = '';
     host.appendChild(svg);
+    applyView();
   }
 
-  NS.render = { draw: draw, NODE_W: NODE_W, NODE_H: NODE_H };
+  NS.render = {
+    draw: draw,
+    initView: initView,
+    resetView: resetView,
+    zoomBy: zoomBy,
+    fit: fit,
+    NODE_W: NODE_W,
+    NODE_H: NODE_H
+  };
 })(window.DnsDance = window.DnsDance || {});

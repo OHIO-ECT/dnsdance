@@ -18,8 +18,11 @@
     var groups = [];
     var byZone = {};
     var i, j, hop, rec;
+    /* The cursor counts arrows; a record only exists once its answer arrow has
+       been revealed, so ask the model how many hops that is. */
+    var shown = NS.model.revealedHops(run);
 
-    for (i = 0; i < run.hops.length && i < run.cursor; i++) {
+    for (i = 0; i < run.hops.length && i < shown; i++) {
       hop = run.hops[i];
       var zone = hop.kind === 'referral' ? (hop.child || hop.zone) : hop.zone;
       var label = zone === '.' ? '(root)' : String(zone).replace(/\.$/, '');
@@ -106,7 +109,7 @@
   }
 
   function render(host, run) {
-    if (!run || !run.plan || !run.cursor) {
+    if (!run || !run.plan || !NS.model.revealedHops(run)) {
       host.innerHTML = '<div class="dd-learn-empty">Nothing learned yet. '
         + 'Every record that comes back lands here with its real TTL, counting '
         + 'down.</div>';
@@ -142,7 +145,8 @@
     }
 
     var skippable = 0;
-    for (var m = 0; m < run.hops.length && m < run.cursor; m++) {
+    var revealed = NS.model.revealedHops(run);
+    for (var m = 0; m < run.hops.length && m < revealed; m++) {
       if (run.hops[m].kind === 'referral') { skippable += 1; }
     }
     if (skippable > 0) {

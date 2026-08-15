@@ -308,10 +308,50 @@ html[data-theme="dark"] .dd-sbtn.is-primary { color: #10201a; }
   text-transform: uppercase;
   color: var(--dd-ink-muted);
   border-bottom: 1px solid var(--dd-hairline);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Zoom controls, in the pane header so they never sit over the diagram. */
+.dd-zoom { margin-left: auto; display: flex; align-items: center; gap: 3px; }
+.dd-zbtn {
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: bold;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--dd-edge);
+  background: var(--dd-panel);
+  color: var(--dd-ink);
+}
+.dd-zbtn:hover { border-color: var(--dd-accent); color: var(--dd-accent); }
+.dd-zoom-level {
+  font-family: var(--dd-font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0;
+  color: var(--dd-ink-muted);
+  min-width: 4ch;
+  text-align: center;
 }
 /* Bottom padding leaves room for the floating terminal to sit over the
    diagram without covering the part that is being drawn. */
-.dd-tree { flex: 1 1 auto; overflow: auto; padding: 4px 4px 270px; }
+/* Bottom padding leaves the floating terminal somewhere to sit without
+   covering the walk. When the terminal is minimised that reservation is dead
+   space, so it goes away and the diagram gets the whole pane. */
+.dd-tree {
+  flex: 1 1 auto;
+  overflow: hidden;
+  padding: 4px 4px 270px;
+  cursor: grab;
+  touch-action: none;
+}
+.dd-tree.is-panning { cursor: grabbing; }
+html.dd-term-min .dd-tree { padding-bottom: 12px; }
 .dd-learned { flex: 1 1 auto; overflow: auto; padding: 8px 10px; font-size: 0.82rem; }
 
 /* ---- the dance -------------------------------------------------------- */

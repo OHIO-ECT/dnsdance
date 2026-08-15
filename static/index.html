@@ -72,7 +72,17 @@
 
 <main id="dd-app" class="dd-app">
   <section class="dd-pane dd-pane-tree" aria-label="The DNS dance">
-    <h2 class="dd-pane-title">The DNS Dance</h2>
+    <h2 class="dd-pane-title">The DNS Dance
+      <span class="dd-zoom">
+        <button type="button" class="dd-zbtn" data-act="zoom-out"
+                title="Zoom out" aria-label="Zoom out">-</button>
+        <span id="dd-zoom-level" class="dd-zoom-level">100%</span>
+        <button type="button" class="dd-zbtn" data-act="zoom-in"
+                title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" class="dd-zbtn" data-act="zoom-fit"
+                title="Fit the whole walk. Double click the diagram does the same">Fit</button>
+      </span>
+    </h2>
     <div id="dd-tree" class="dd-tree"></div>
   </section>
   <section class="dd-pane dd-pane-learned" aria-label="What the resolver learned">

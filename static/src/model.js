@@ -52,6 +52,55 @@
     return 'Authoritative for ' + short;
   }
 
+  /* Arrow numbering, in one place because four files ask about it.
+
+     One press of Next reveals one arrow, so the cursor counts arrows and the
+     number on screen is the number in the counter. Iterative mode opens with
+     arrow 1, you asking dnsdance, which costs no packet; the DNS starts at
+     arrow 2. Recursive mode has no such opening, because there the question to
+     the resolver IS the DNS query, so its two arrows are the exchange itself. */
+  function askStep(mode, i) {
+    return mode === 'recursive' ? 2 * i + 1 : 2 * i + 2;
+  }
+  function replyStep(mode, i) {
+    return mode === 'recursive' ? 2 * i + 2 : 2 * i + 3;
+  }
+
+  /* The highest arrow that can be shown from what has already been fetched. */
+  function maxArrow(run) {
+    var mode = run.plan ? run.plan.mode : 'iterative';
+    var k = run.hops.length;
+    if (mode === 'recursive') {
+      if (run.done) { return 2; }
+      return (run.pending || k) ? 1 : 0;
+    }
+    return (run.pending || run.done) ? k * 2 + 2 : k * 2 + 1;
+  }
+
+  /* Which hop, and which half of it, a cursor position is sitting on. */
+  function cursorInfo(mode, cursor) {
+    if (cursor <= 0) { return { phase: 'start' }; }
+    if (mode === 'recursive') {
+      return { i: 0, phase: cursor === 1 ? 'ask' : 'reply' };
+    }
+    if (cursor === 1) { return { phase: 'opening' }; }
+    return {
+      i: Math.floor((cursor - 2) / 2),
+      phase: cursor % 2 === 0 ? 'ask' : 'reply'
+    };
+  }
+
+  /* How many hops have had their answer revealed. The learned pane counts in
+     hops, not arrows, so it needs this rather than the raw cursor. */
+  function revealedHops(run) {
+    var mode = run.plan ? run.plan.mode : 'iterative';
+    var c = run.cursor;
+    var n = mode === 'recursive'
+      ? (c >= 2 ? 1 : 0)
+      : Math.max(0, Math.floor((c - 1) / 2));
+    return Math.min(n, run.hops.length);
+  }
+
   function Rows() {
     this.index = {};
     this.order = [];
@@ -124,26 +173,45 @@
       return v;
     }
 
-    var n = 1;
+    /* In recursive mode the server we asked IS the resolver box, so there is no
+       hierarchy to draw. The two arrows between you and it are the whole
+       exchange, which is the entire point of running the mode. */
+    if (mode === 'recursive') {
+      edges.push({
+        from: CLIENT, to: RESOLVER, n: 1, kind: 'query', step: 1,
+        visit: visitOf(CLIENT, RESOLVER), label: 'one question',
+        tip: 'Arrow 1: you ask one question, and it goes straight to a '
+          + 'recursive resolver.\nEverything the iterative walk shows on screen '
+          + 'happens after this, out of your sight.'
+      });
+      if (hops.length && run.done) {
+        edges.push({
+          from: RESOLVER, to: CLIENT, n: 2, kind: hops[0].kind, step: 2,
+          visit: visitOf(RESOLVER, CLIENT), label: 'the answer',
+          tip: replyTip(2, hops[0])
+        });
+      }
+      return {
+        nodes: nodes, order: order, edges: edges, rows: rows,
+        mode: mode, hops: hops, CLIENT: CLIENT, RESOLVER: RESOLVER
+      };
+    }
+
     edges.push({
-      from: CLIENT, to: RESOLVER, n: n, kind: 'query', step: 0,
-      visit: visitOf(CLIENT, RESOLVER),
-      label: mode === 'recursive' ? 'one question' : '',
-      tip: 'Arrow ' + n + ': you ask one question.\n'
-        + (mode === 'recursive'
-          ? 'That is the only thing you do. The resolver goes and does the rest.'
-          : 'Everything after this is the resolver working on your behalf.')
+      from: CLIENT, to: RESOLVER, n: 1, kind: 'query', step: 1,
+      visit: visitOf(CLIENT, RESOLVER), label: '',
+      tip: 'Arrow 1: you ask one question.\nNo DNS has happened yet. '
+        + 'Everything after this is the resolver working on your behalf.'
     });
-    n++;
 
-    for (i = 0; i < hops.length; i++) {
-      hop = hops[i];
+    /* A question can be drawn before its answer exists, so a pending question
+       joins the list as an entry with no reply. That is what lets one press of
+       Next put the packet in the air and the next press land it. */
+    var entries = hops.slice();
+    if (run.pending) { entries.push(run.pending); }
 
-      /* In recursive mode the server we asked IS the resolver box, so there is
-         no hierarchy to draw and no pair of arrows to add. The whole point of
-         the mode is that the walk is invisible. */
-      if (mode === 'recursive') { continue; }
-
+    for (i = 0; i < entries.length; i++) {
+      hop = entries[i];
       var key = hop.zone + '|' + hop.server.ip;
       var node = add(key, {
         key: key,
@@ -159,38 +227,41 @@
         title: roleTitle(hop.zone),
         name: (hop.server.name || hop.server.ip).replace(/\.$/, ''),
         sub: hop.server.ip,
-        step: i + 1,
+        step: askStep(mode, i),
         sub_walk: !!hop.sub
       });
-      node.lastStep = i + 1;
+      node.lastStep = replyStep(mode, i);
 
       var visit = visitOf(RESOLVER, key);
+      var an = askStep(mode, i);
       edges.push({
-        from: RESOLVER, to: key, n: n, kind: 'query', step: i + 1,
-        visit: visit, label: '', hop: i, tip: askTip(n, hop)
+        from: RESOLVER, to: key, n: an, kind: 'query', step: an,
+        visit: visit, label: '', hop: i, tip: askTip(an, hop)
       });
-      n++;
-      edges.push({
-        from: key, to: RESOLVER, n: n, kind: hop.kind, step: i + 1,
-        visit: visit, label: edgeLabel(hop), hop: i, tip: replyTip(n, hop)
-      });
-      n++;
+      /* No reply arrow until the reply exists. */
+      if (hop.kind) {
+        var rn = replyStep(mode, i);
+        edges.push({
+          from: key, to: RESOLVER, n: rn, kind: hop.kind, step: rn,
+          visit: visit, label: edgeLabel(hop), hop: i, tip: replyTip(rn, hop)
+        });
+      }
     }
 
     var last = hops.length ? hops[hops.length - 1] : null;
     if (run.done && last) {
+      var fn = hops.length * 2 + 2;
       edges.push({
-        from: RESOLVER, to: CLIENT, n: n,
+        from: RESOLVER, to: CLIENT, n: fn,
         kind: last.kind === 'answer' ? 'answer' : last.kind,
-        step: hops.length + 1,
+        step: fn,
         visit: visitOf(RESOLVER, CLIENT),
         label: 'the answer',
-        tip: 'Arrow ' + n + ': the finished answer comes back to you.\n'
+        tip: 'Arrow ' + fn + ': the finished answer comes back to you.\n'
           + 'You asked once and were answered once. The ' + hops.length
           + ' quer' + (hops.length === 1 ? 'y' : 'ies') + ' in between are what '
           + 'that cost.'
       });
-      n++;
     }
 
     /* Rows only mean anything for hierarchy nodes. Give every node that has one
@@ -217,7 +288,10 @@
 
   function serverLabel(hop) {
     var name = (hop.server.name || '').replace(/\.$/, '');
-    return name ? name + ' (' + hop.server.ip + ')' : hop.server.ip;
+    /* A resolver picked from the list is named by its address, so without this
+       the line reads "8.8.8.8 (8.8.8.8)". */
+    if (!name || name === hop.server.ip) { return hop.server.ip; }
+    return name + ' (' + hop.server.ip + ')';
   }
 
   /* Tooltips. Said in words rather than jargon, because the person reading one
@@ -234,9 +308,21 @@
       lines.push('Recursion desired is off, so this server must answer from '
         + 'what it knows and may not go and ask anyone else.');
     }
-    lines.push('');
-    lines.push(hop.command);
+    if (hop.command) {
+      lines.push('');
+      lines.push(hop.command);
+    } else {
+      lines.push('');
+      lines.push('The packet is in the air.');
+    }
     return lines.join('\n');
+  }
+
+  /* What to say while a question is on its way and no answer exists yet. */
+  function askNarration(hop) {
+    if (!hop) { return ''; }
+    return 'Asking ' + serverLabel(hop) + ' for '
+      + String(hop.qname).replace(/\.$/, '') + ' ' + hop.qtype + '.';
   }
 
   function replyTip(n, hop) {
@@ -282,6 +368,13 @@
 
   NS.model = {
     build: build,
+    askStep: askStep,
+    replyStep: replyStep,
+    maxArrow: maxArrow,
+    cursorInfo: cursorInfo,
+    revealedHops: revealedHops,
+    askNarration: askNarration,
+    serverLabel: serverLabel,
     depthOf: depthOf,
     roleOf: roleOf,
     shortZone: shortZone,

@@ -32,21 +32,36 @@
     this.query = null;
     this.startedAt = null;
     this.playing = false;
+    /* A question that has been drawn but not yet answered. This is what lets
+       one press put the packet in the air and the next press land it. */
+    this.pending = null;
+    this.inflight = null;
   };
 
-  /* The last step index the cursor may reach. The extra one at the end is the
-     answer going home, which only exists once the walk has actually finished. */
+  /* The cursor counts arrows, not round trips, so the number in the counter is
+     the number drawn on the arrow. Numbering lives in model.js. */
+  Run.prototype.mode = function () {
+    return this.plan ? this.plan.mode : 'iterative';
+  };
+
   Run.prototype.maxCursor = function () {
-    return this.hops.length + (this.done ? 1 : 0);
+    return NS.model.maxArrow(this);
   };
 
   Run.prototype.atEnd = function () {
     return this.done && this.cursor >= this.maxCursor();
   };
 
+  Run.prototype.info = function () {
+    return NS.model.cursorInfo(this.mode(), this.cursor);
+  };
+
+  /* The hop the cursor is sitting on, whether it has answered yet or not. */
   Run.prototype.currentHop = function () {
-    if (this.cursor < 1 || this.cursor > this.hops.length) { return null; }
-    return this.hops[this.cursor - 1];
+    var info = this.info();
+    if (info.i === undefined) { return null; }
+    if (info.i < this.hops.length) { return this.hops[info.i]; }
+    return this.pending || null;
   };
 
   Run.prototype.elapsed = function () {
@@ -109,32 +124,43 @@
     }, fail);
   }
 
-  /* Forward. Replays from the list when it can, sends a real query when it
-     has to, which is what makes Back and Forward free. */
-  function next() {
-    if (run.busy || !run.plan) { return Promise.resolve(); }
-
-    if (run.cursor < run.hops.length) {
-      run.cursor += 1;
-      emit();
-      return Promise.resolve();
-    }
-    if (run.done) {
-      if (run.cursor < run.maxCursor()) {
-        run.cursor += 1;
-        emit();
-      } else {
-        run.playing = false;
-        emit();
+  /* The question the walk is about to ask, built from the state before a packet
+     leaves. Drawing it needs a server and a zone, both of which the state
+     already knows; everything else arrives with the answer. */
+  function pendingFrom(state) {
+    if (!state || !state.servers || !state.servers.length) { return null; }
+    var pick = null, i;
+    for (i = 0; i < state.servers.length; i++) {
+      if (!state.tried || state.tried.indexOf(state.servers[i].ip) < 0) {
+        pick = state.servers[i];
+        break;
       }
-      return Promise.resolve();
     }
+    if (!pick) { return null; }
+    return {
+      server: pick,
+      qname: state.target,
+      qtype: state.qtype,
+      zone: state.zone,
+      chain: state.chain || 0,
+      sub: !!(state.pending && state.pending.length),
+      rd: state.mode === 'recursive'
+    };
+  }
 
+  /* Put one packet in the air and draw its question straight away. The answer
+     lands separately, and the next press reveals it. */
+  function ask(target) {
+    var pending = pendingFrom(run.state);
+    if (!pending) { return Promise.resolve(); }
+    run.pending = pending;
+    run.cursor = target;
     run.busy = true;
     run.error = null;
     emit();
+
     var snapshot = JSON.parse(JSON.stringify(run.state));
-    return NS.net.step(run.state, 2.0).then(function (data) {
+    run.inflight = NS.net.step(run.state, 2.0).then(function (data) {
       run.busy = false;
       run.state = data.state;
       run.done = !!data.done;
@@ -144,12 +170,31 @@
         data.hop.at = Date.now() / 1000;
         run.before.push(snapshot);
         run.hops.push(data.hop);
-        run.cursor = run.hops.length;
-      } else if (run.done) {
-        run.cursor = run.maxCursor();
       }
+      run.pending = null;
+      run.inflight = null;
       emit();
-    }, fail);
+    }, function (err) { run.pending = null; run.inflight = null; fail(err); });
+    return run.inflight;
+  }
+
+  /* Forward by exactly one arrow. Replays from the list when it can, sends a
+     real query when it has to, which is what makes Back and Forward free. */
+  function next() {
+    if (run.busy || !run.plan) { return Promise.resolve(); }
+    var target = run.cursor + 1;
+
+    if (target <= run.maxCursor()) {
+      run.cursor = target;
+      emit();
+      return Promise.resolve();
+    }
+    if (run.done) {
+      run.playing = false;
+      emit();
+      return Promise.resolve();
+    }
+    return ask(target);
   }
 
   function back() {
@@ -202,17 +247,20 @@
      Rewind to the state as it was before this hop, not to the state after it,
      or the retry sends the following question instead of this one. */
   function canReask() {
-    return !run.busy && run.cursor >= 1 && run.cursor <= run.before.length;
+    if (run.busy || !run.plan) { return false; }
+    var info = run.info();
+    return info.i !== undefined && info.i < run.before.length;
   }
 
   function reask() {
     if (!canReask()) { return Promise.resolve(); }
-    var i = run.cursor - 1;
+    var i = run.info().i;
     run.state = JSON.parse(JSON.stringify(run.before[i]));
     run.hops = run.hops.slice(0, i);
     run.before = run.before.slice(0, i);
-    run.cursor = i;
+    run.pending = null;
     run.done = false;
+    run.cursor = NS.model.askStep(run.mode(), i) - 1;
     return next();
   }
 

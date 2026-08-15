@@ -67,6 +67,7 @@
       return;
     }
     writeUrl();
+    NS.render.resetView();
     NS.steps.begin(q, opts.stepMode);
   }
 
@@ -111,10 +112,10 @@
     if (!r.plan) {
       els.counter.textContent = 'no query yet';
     } else if (r.done) {
-      els.counter.textContent = 'step ' + r.cursor + ' of ' + max;
+      els.counter.textContent = 'arrow ' + r.cursor + ' of ' + max;
     } else {
-      els.counter.textContent = 'step ' + r.cursor
-        + (r.busy ? ', asking' : '');
+      els.counter.textContent = 'arrow ' + r.cursor
+        + (r.busy ? ', in the air' : '');
     }
 
     if (r.plan) {
@@ -128,23 +129,12 @@
 
     if (r.error) {
       note(esc(r.error), true);
-    } else if (r.busy) {
-      note('<span class="dd-note-idle">Sending a real query.</span>');
     } else if (!r.plan) {
-      note('<span class="dd-note-idle">Pick a name and press Run. Each step '
-        + 'sends a real query from this server.</span>');
-    } else if (r.cursor === 0) {
-      note('<span class="dd-note-idle">Ready. Nothing has been asked yet. '
-        + 'Press Next and the first packet goes out.</span>');
-    } else if (r.cursor > r.hops.length && r.done) {
-      note(esc(summary(r)));
+      note('<span class="dd-note-idle">Pick a name and press Run. Each press '
+        + 'of Next moves one arrow, and every question is a real query from '
+        + 'this server.</span>');
     } else {
-      var hop = r.currentHop();
-      if (hop) {
-        var prefix = '';
-        if (hop.sub) { prefix = '<b>Detour.</b> '; }
-        note(prefix + esc(hop.narration || ''));
-      }
+      note(narrationFor(r));
     }
 
     els.first.disabled = r.busy || r.cursor <= 0;
@@ -159,6 +149,38 @@
     els.dnssecBadge.hidden = !opts.dnssec;
 
     renderResolvers();
+  }
+
+  /* One line per arrow. The question half and the answer half say different
+     things, which is the point of splitting them. */
+  function narrationFor(r) {
+    var info = r.info();
+    if (info.phase === 'start') {
+      return '<span class="dd-note-idle">Ready. Nothing has been asked yet. '
+        + 'Press Next.</span>';
+    }
+    if (info.phase === 'opening') {
+      return 'You asked one question. Everything after this is the resolver '
+        + 'working on your behalf.';
+    }
+
+    var hop = r.currentHop();
+    var prefix = hop && hop.sub ? '<b>Detour.</b> ' : '';
+
+    if (info.phase === 'ask') {
+      /* Past the last hop with the walk finished, this is the answer going
+         home rather than another question. */
+      if (info.i >= r.hops.length && r.done && !r.pending) {
+        return esc(summary(r));
+      }
+      var line = prefix + esc(NS.model.askNarration(hop));
+      if (r.busy) {
+        line += ' <span class="dd-note-idle">The packet is in the air.</span>';
+      }
+      return line;
+    }
+    if (hop && hop.narration) { return prefix + esc(hop.narration); }
+    return '';
   }
 
   function renderResolvers() {
@@ -202,7 +224,7 @@
     r.hops = res.hops;
     r.state = res.state;
     r.done = true;
-    r.cursor = r.hops.length;
+    r.cursor = r.maxCursor();
     refresh();
     NS.term.print(';; the diagram now shows this walk. Use Back to step '
       + 'through it.', 'dim');
@@ -227,6 +249,9 @@
       else if (act === 'reset') { NS.steps.run.reset(); refresh(); }
       else if (act === 'play') { NS.steps.play(1400); }
       else if (act === 'reask') { NS.steps.reask(); }
+      else if (act === 'zoom-in') { NS.render.zoomBy(1.25); }
+      else if (act === 'zoom-out') { NS.render.zoomBy(1 / 1.25); }
+      else if (act === 'zoom-fit') { NS.render.fit(); }
       else if (act === 'toggle-step-mode') {
         opts.stepMode = opts.stepMode === 'live' ? 'prefetched' : 'live';
         writeUrl();
@@ -253,6 +278,12 @@
         NS.steps.back(); e.preventDefault();
       } else if (e.key === 'Home') {
         NS.steps.first(); e.preventDefault();
+      } else if (e.key === '+' || e.key === '=') {
+        NS.render.zoomBy(1.25); e.preventDefault();
+      } else if (e.key === '-' || e.key === '_') {
+        NS.render.zoomBy(1 / 1.25); e.preventDefault();
+      } else if (e.key === '0') {
+        NS.render.fit(); e.preventDefault();
       }
     });
   }
@@ -288,6 +319,7 @@
     };
 
     var hadQuery = readUrl();
+    NS.render.initView(els.tree);
     bind();
 
     NS.net.resolvers().then(function (d) {

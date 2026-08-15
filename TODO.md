@@ -26,6 +26,8 @@ reading order.
 | D18 | Tooltip on every arrow and every number, carrying the question, what came back, the timing and the reproducing command. An invisible fat copy of each curve makes the 2px stroke catchable |
 | D19 | Queries blue and dashed, ordinary replies green and solid, failures still amber or red. Tokens set in all three palette blocks |
 | D26 | Badge placement pass. Each number slides along its own curve until it clears every number and label already placed, so repeat visits and converging pairs stop stacking |
+| D24 | One arrow per press of Next. The cursor counts arrows rather than round trips, so the counter number is the number drawn on the arrow. In live mode the packet goes out on the question half and the next press lands it |
+| D25 | Zoom and pan, by wheel, drag, buttons or the +, -, 0 keys, with Fit and double click to refit. The fit basis freezes while zoomed so stepping on cannot slide the diagram. Minimising the terminal now gives its reserved space back to the walk |
 
 ## Remaining
 
@@ -37,12 +39,11 @@ Sorted by tier, S to L, then by ID.
 | D15 | S | Copy button on each step's command | The command is printed but has to be selected by hand | none |
 | D16 | S | Favicon | None yet | D14, if the favicon is cut from the ducky |
 | D20 | M | Server picker within a referral | The set is shown as "named 13, asked 1"; let the instructor pick which one to ask and watch it still work | none |
-| D21 | M | Export the diagram as PNG | The SVG is already export safe by design, so this is a serialise and download | **D25.** Export has to decide between the fitted camera and the view the user zoomed to |
+| D21 | M | Export the diagram as PNG | The SVG is already export safe by design, so this is a serialise and download | D25 is done, so decide: export the fitted whole walk, or exactly the view the user has zoomed to |
 | D22 | M | Reverse lookup walk | `dig -x`, walking `in-addr.arpa`, which is the same mechanism with a surprising shape | none |
 | D23 | M | Per step timing chart | The numbers are collected already, so this is presentation only | none |
-| D24 | M | One arrow per press of Next | Today `model.js` gives both edges of a hop the same `step: i + 1`, so one press reveals the question and the answer together and the counter counts round trips rather than arrows. Split them: the question gets its own step, the reply the next one. Touches `model.js` (distinct step indices), `steps.js` (cursor semantics, `maxCursor`, and the cursor to hop mapping in `currentHop`), `ui.js` (counter text, and a narration line for the outbound half that currently has none) and `render.js` (node reveal index). In live mode the packet still goes out on the question half, so pressing Next there sends and pressing Next again reveals what landed; the round trip must not fire twice | none, but it renumbers the edge `step` indices the badge placement pass reads |
-| D25 | M | Zoom and pan the diagram | Wheel to zoom, drag to pan, plus a Fit control. The complication is that `render.js` recomputes the `viewBox` to the drawn bounding box on every redraw, so a user transform has to live in its own layer and survive the redraw, and Fit has to hand control back to the auto camera. Worth having a deep walk stay readable on a projector without the browser zoom taking the toolbar with it | none |
-| D27 | L | Compare two resolvers side by side | Ask 8.8.8.8 and 132.235.9.75 the same question and draw both. The validation demo currently needs two runs | **D25.** Two diagrams at once need a camera that can cope |
+| D30 | M | Arrows cross each other and the flow is hard to follow | Distinct from D17 (a query drawn on its own reply) and D26 (numbers stacking), both fixed. This is structural: every hierarchy arrow has one end on the resolver box, so a nine query walk radiates eighteen curves from a single point and they cross each other on the way out. Readable at arrow 4, dense by arrow 20, and zoom does not help because the crossing is in the layout rather than the scale. The most promising fix is the cheapest: `anchor()` in `render.js` puts every arrow on the box edge at whatever point the direction to the far box implies, so arrows to servers at similar angles leave from nearly the same spot. Give each arrow its own departure slot spread along the resolver's edge and the bundle opens up at the crowded end without moving anything else. Worth trying alongside that: fade completed hops much harder than the current 0.4, or a control that shows only the current exchange. Judge by eye with `tests/shot.py --every` and read the PNGs | none |
+| D27 | L | Compare two resolvers side by side | Ask 8.8.8.8 and 132.235.9.75 the same question and draw both. The validation demo currently needs two runs | none. D25 is done and the camera can already cope |
 | D28 | L | Full DNSSEC validation | Currently the chain of trust evidence is collected and labelled but signatures are not verified against the root trust anchor | none |
 | D29 | L | Query along a path over time | Re-run a walk on a timer to show TTLs expiring and hops reappearing | none |
 
@@ -52,6 +53,16 @@ Sorted by tier, S to L, then by ID.
   it means one item is harder than another, and the table is not a build order.
   Where two rows touch the same code the entry says so rather than implying a
   ranking.
+- **The camera freezes while zoomed.** Touching zoom or pan stops `render.js`
+  recomputing the fit, because otherwise the bounding box grows as each new
+  server appears and the diagram slides out from under someone who zoomed in to
+  look at one exchange. New content can therefore fall outside the frame, which
+  is what Fit is for.
+- **Arrow numbering lives in `model.js`** (`askStep`, `replyStep`, `maxArrow`,
+  `cursorInfo`, `revealedHops`). Four files ask about it and the two modes number
+  differently: iterative opens with arrow 1 for you asking dnsdance, which costs
+  no packet, while in recursive mode that first arrow IS the DNS query. Change
+  it in one place.
 - **The `render.js drawEdge` bundle is done** (D17, D26, D19, D18). Badge
   placement is now a two pass affair: geometry for every visible edge first,
   then each badge slides along its own curve to the first free slot. Edges are
