@@ -29,6 +29,10 @@ BANNED = {
     "smart apostrophe": "’",
 }
 
+# Hosts a hyperlink may point at. Loading a resource from any of these is still
+# refused; this list only governs where a link may go.
+LINK_HOSTS = ("ohio.edu", "github.com/OHIO-ECT")
+
 # Arrows and box drawing do not survive a PNG export or a PDF page.
 SVG_UNSAFE = re.compile(r"[←-⇿─-╿■-◿]")
 
@@ -85,13 +89,23 @@ def main():
                         problems.append("%s:%d: three period ellipsis" % (r, i))
                         break
 
-        # No external references. Everything is served from this host.
-        for m in re.finditer(r'(?:src|href)\s*=\s*["\']([^"\']+)', text):
+        # Nothing is LOADED from another host: no CDN, no external stylesheet,
+        # no remote image. That is what keeps the page self contained.
+        for m in re.finditer(r'src\s*=\s*["\']([^"\']+)', text):
+            url = m.group(1)
+            if url.startswith("http://") or url.startswith("https://"):
+                problems.append("%s: loads a resource from another host, %s"
+                                % (r, url))
+
+        # A hyperlink loads nothing, so it is allowed, but only to places we
+        # actually own. Anything else in a link is almost certainly a mistake.
+        for m in re.finditer(r'href\s*=\s*["\']([^"\']+)', text):
             url = m.group(1)
             if url.startswith("http://"):
-                problems.append("%s: insecure external reference %s" % (r, url))
-            elif url.startswith("https://") and "ohio.edu" not in url:
-                problems.append("%s: external reference %s" % (r, url))
+                problems.append("%s: insecure link %s" % (r, url))
+            elif url.startswith("https://") and not any(
+                    host in url for host in LINK_HOSTS):
+                problems.append("%s: link to an unexpected host, %s" % (r, url))
 
         if r.endswith(".js"):
             if text.count("{") != text.count("}"):

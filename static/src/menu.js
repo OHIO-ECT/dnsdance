@@ -127,9 +127,10 @@
     }
   }
 
-  function showModal(html) {
+  function showModal(html, cls) {
     var box = document.getElementById('dd-modal');
-    box.innerHTML = '<div class="dd-modal-card" role="dialog" aria-modal="true">'
+    box.innerHTML = '<div class="dd-modal-card' + (cls ? ' ' + cls : '')
+      + '" role="dialog" aria-modal="true">'
       + html
       + '<div class="dd-modal-row"><button type="button" class="dd-btn '
       + 'is-primary" data-act="modal-close">Close</button></div></div>';
@@ -186,18 +187,37 @@
       + 'returns to the start. A presenter remote usually sends those.</p>');
   }
 
+  /* Laid out like ENE's about box: a tagline, then subheaded blocks, with each
+     link showing its own URL as the visible text so it survives a projector
+     and a screenshot. */
   function about() {
-    showModal('<h2>About</h2>'
-      + '<p><b>DNS Dance</b> is an Izzy Tool @ ECT.</p>'
-      + '<p>Dr. Douglas R. Bowie<br>'
-      + 'J. Warren McClure School of Emerging Communication Technologies<br>'
-      + '<a href="https://www.ohio.edu" target="_blank" rel="noopener">Ohio '
-      + 'University</a></p>'
-      + '<p>Queries are sent from this server over UDP and TCP port 53, '
-      + 'directly to the nameservers shown. Nothing is sent from your browser, '
-      + 'and no query is logged against you.</p>'
-      + '<p class="dd-muted">Copyright 2026 Douglas R. Bowie. All rights '
-      + 'reserved.</p>');
+    showModal('<h2>About DNS Dance</h2>'
+      + '<p><strong>DNS Dance</strong> - live DNS resolution, one hop at a '
+      + 'time</p>'
+
+      + '<h3 class="dd-modal-subhead">Author</h3>'
+      + '<ul class="dd-about-authors">'
+      + '<li>Dr. Douglas R. Bowie</li>'
+      + '</ul>'
+
+      + '<h3 class="dd-modal-subhead">J. Warren McClure School of '
+      + 'Emerging&nbsp;Communication&nbsp;Technologies</h3>'
+      + '<p class="dd-about-link"><a href="https://www.ohio.edu/mcclure" '
+      + 'target="_blank" rel="noopener noreferrer">'
+      + 'https://www.ohio.edu/mcclure</a></p>'
+
+      + '<h3 class="dd-modal-subhead">Source code</h3>'
+      + '<p class="dd-about-link">'
+      + '<a href="https://github.com/OHIO-ECT/dnsdance" target="_blank" '
+      + 'rel="noopener noreferrer">https://github.com/OHIO-ECT/dnsdance</a></p>'
+
+      + '<h3 class="dd-modal-subhead">Where the queries go</h3>'
+      + '<p class="dd-about-note">Queries are sent from this server over UDP '
+      + 'and TCP port 53, directly to the nameservers shown. Nothing is sent '
+      + 'from your browser, and no query is logged against you.</p>'
+
+      + '<p class="dd-about-copyright">Copyright 2026 Ohio University, ECT '
+      + 'Department.</p>', 'dd-modal-narrow');
   }
 
   function copyLink() {

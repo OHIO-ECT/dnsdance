@@ -673,6 +673,42 @@ html[data-theme="dark"] .dd-sbtn.is-primary { color: #10201a; }
 .dd-btn.is-primary { background: var(--dd-accent); color: #fff; border-color: var(--dd-accent); }
 html[data-theme="dark"] .dd-btn.is-primary { color: #10201a; }
 .dd-muted { color: var(--dd-ink-muted); }
+
+/* About box, laid out like ENE's. ENE hardcodes its greys and its hairline;
+   these go through the tokens instead so the box follows Dark and High
+   Visibility without a second set of rules. */
+.dd-modal-card.dd-modal-narrow { max-width: 420px; }
+.dd-modal-subhead {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dd-ink-muted);
+  margin: 14px 0 4px;
+  font-weight: bold;
+  line-height: 1.35;
+}
+.dd-about-authors { list-style: none; padding: 0; margin: 4px 0 8px; }
+.dd-about-authors li {
+  font-weight: bold;
+  color: var(--dd-accent-dk);
+  padding: 2px 0;
+}
+.dd-about-link { margin: 4px 0 0; font-size: 0.8rem; word-break: break-all; }
+.dd-about-link a { color: var(--dd-accent-dk); font-weight: bold; }
+.dd-about-link a:hover { color: var(--dd-warn); }
+.dd-about-note {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--dd-ink-muted);
+}
+.dd-about-copyright {
+  margin: 16px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--dd-hairline);
+  font-size: 0.72rem;
+  color: var(--dd-ink-muted);
+}
 .dd-pre {
   font-family: var(--dd-font-mono);
   font-size: 0.8rem;
