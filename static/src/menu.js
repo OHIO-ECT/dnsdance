@@ -67,6 +67,7 @@
 
     out.push(section('Lecture'));
     out.push(item('presets', 'Examples', 'Walks that reliably show one thing'));
+    out.push(item('export', 'Save the diagram as a PNG'));
     out.push(item('copy-link', 'Copy the link to this query'));
 
     out.push(section('Appearance'));
@@ -164,6 +165,45 @@
     }
     out.push('</div>');
     showModal(out.join(''));
+  }
+
+  /* Two honest answers, so ask rather than guess. Zoomed in for the class, the
+     view on screen is usually what someone wants to keep; building a handout,
+     the whole walk is. */
+  function exportModal() {
+    var zoomed = NS.render.isZoomed();
+    showModal('<h2>Save the diagram</h2>'
+      + '<p class="dd-muted">A PNG at twice screen resolution, in the theme '
+      + 'you are looking at.</p>'
+      + '<div class="dd-preset-list">'
+      + '<button type="button" class="dd-preset" data-act="export-fit">'
+      + '<b>The whole walk</b>'
+      + '<span>Every arrow drawn so far, fitted to the frame, whatever you are '
+      + 'zoomed to right now. The one to put on a slide.</span></button>'
+      + '<button type="button" class="dd-preset" data-act="export-view">'
+      + '<b>Just this view</b>'
+      + '<span>Exactly what is on screen, at the zoom and position you have set'
+      + (zoomed ? '' : '. You are not zoomed in, so this is the same as above')
+      + '.</span></button>'
+      + '</div>');
+  }
+
+  function exportName(which) {
+    var r = NS.steps.run;
+    var bits = ['dnsdance'];
+    if (r.plan && r.plan.qname) {
+      bits.push(String(r.plan.qname).replace(/\.$/, '').replace(/[^A-Za-z0-9._-]/g, ''));
+    }
+    if (r.plan && r.plan.qtype) { bits.push(r.plan.qtype); }
+    if (which === 'view') { bits.push('view'); }
+    if (r.cursor) { bits.push('arrow' + r.cursor); }
+    return bits.join('-') + '.png';
+  }
+
+  function doExport(which) {
+    closeModal();
+    var host = document.getElementById('dd-tree');
+    NS.render.toPng(host, which, exportName(which), 2);
   }
 
   function gettingStarted() {
@@ -280,6 +320,9 @@
       }
       if (act === 'toggle-step-mode') { rebuild(); return; }
       if (act === 'presets') { open(false); presetsModal(); return; }
+      if (act === 'export') { open(false); exportModal(); return; }
+      if (act === 'export-fit') { doExport('fit'); return; }
+      if (act === 'export-view') { doExport('view'); return; }
       if (act === 'getting-started') { open(false); gettingStarted(); return; }
       if (act === 'about') { open(false); about(); return; }
       if (act === 'copy-link') { copyLink(); open(false); return; }

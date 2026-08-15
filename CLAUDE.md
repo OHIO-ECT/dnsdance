@@ -145,9 +145,12 @@ Acceptance cases worth keeping working:
    within a tier. Re-sort on every edit. The same order applies when summarising
    it in chat.
 4. **Present the TODO as Done, then Remaining, then notes and suggested next
-   steps.** That is the order in `TODO.md` and the order to use every time it is
-   summarised in chat. Shipped work first says where the project stands; the
-   summary then closes on something actionable rather than trailing off.
+   steps.** That is the order in `TODO.md` and the order for **every** report on
+   the state of the work, not only when the tables are asked for by name.
+   Finishing an item counts as such a report. Do not open with prose about what
+   was just built and leave Remaining as a footnote: lead with the Done table,
+   then Remaining, then close on notes and next steps. What was just shipped
+   belongs in its Done row and in the closing notes.
 5. **No build order opinion in the table.** Do not sort a backlog hardest first
    or bake a priority into the row order; the tier and ID sort is the only
    order. The closing next steps paragraph is the one place a recommendation

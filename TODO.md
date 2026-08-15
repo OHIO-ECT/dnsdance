@@ -28,6 +28,7 @@ reading order.
 | D26 | Badge placement pass. Each number slides along its own curve until it clears every number and label already placed, so repeat visits and converging pairs stop stacking |
 | D24 | One arrow per press of Next. The cursor counts arrows rather than round trips, so the counter number is the number drawn on the arrow. In live mode the packet goes out on the question half and the next press lands it |
 | D25 | Zoom and pan, by wheel, drag, buttons or the +, -, 0 keys, with Fit and double click to refit. The fit basis freezes while zoomed so stepping on cannot slide the diagram. Minimising the terminal now gives its reserved space back to the walk |
+| D21 | Export the diagram as a PNG, at twice screen resolution and in the theme on screen. The Save button asks which: the whole walk fitted, or exactly the view as zoomed |
 
 ## Remaining
 
@@ -39,7 +40,6 @@ Sorted by tier, S to L, then by ID.
 | D15 | S | Copy button on each step's command | The command is printed but has to be selected by hand | none |
 | D16 | S | Favicon | None yet | D14, if the favicon is cut from the ducky |
 | D20 | M | Server picker within a referral | The set is shown as "named 13, asked 1"; let the instructor pick which one to ask and watch it still work | none |
-| D21 | M | Export the diagram as PNG | The SVG is already export safe by design, so this is a serialise and download | D25 is done, so decide: export the fitted whole walk, or exactly the view the user has zoomed to |
 | D22 | M | Reverse lookup walk | `dig -x`, walking `in-addr.arpa`, which is the same mechanism with a surprising shape | none |
 | D23 | M | Per step timing chart | The numbers are collected already, so this is presentation only | none |
 | D30 | M | Arrows cross each other and the flow is hard to follow | Distinct from D17 (a query drawn on its own reply) and D26 (numbers stacking), both fixed. This is structural: every hierarchy arrow has one end on the resolver box, so a nine query walk radiates eighteen curves from a single point and they cross each other on the way out. Readable at arrow 4, dense by arrow 20, and zoom does not help because the crossing is in the layout rather than the scale. The most promising fix is the cheapest: `anchor()` in `render.js` puts every arrow on the box edge at whatever point the direction to the far box implies, so arrows to servers at similar angles leave from nearly the same spot. Give each arrow its own departure slot spread along the resolver's edge and the bundle opens up at the crowded end without moving anything else. Worth trying alongside that: fade completed hops much harder than the current 0.4, or a control that shows only the current exchange. Judge by eye with `tests/shot.py --every` and read the PNGs | none |
@@ -69,6 +69,12 @@ Sorted by tier, S to L, then by ID.
   placed in arrow order, so early arrows keep their preferred spot and later
   ones move. If a future change crowds the diagram further, widen `QUERY_TS`
   and `REPLY_TS` rather than shrinking `BADGE_SEP`.
+- **The PNG export inlines computed styles rather than the stylesheet.** A
+  serialised SVG carries none of its CSS, so `render.js` copies the painted
+  properties off the live elements onto the clone. Copying computed values, not
+  rules, is what makes the export come out in whatever theme and visibility
+  setting is on screen without a second palette to maintain. Add any new painted
+  property to `PAINT` or it will be missing from the export only.
 - **Colour no longer separates a referral from an answer.** Both are green by
   design. The edge label under the arrow is the only thing that tells them
   apart, so do not drop it.

@@ -148,6 +148,132 @@
     if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
   }
 
+  function snapshotView() {
+    return {
+      s: view.s, tx: view.tx, ty: view.ty,
+      manual: view.manual, cam: view.cam
+    };
+  }
+
+  function restoreView(v) {
+    view.s = v.s; view.tx = v.tx; view.ty = v.ty;
+    view.manual = v.manual; view.cam = v.cam;
+    applyView();
+  }
+
+  /* ---- export ----------------------------------------------------------
+
+     The diagram is drawn with CSS classes, and a serialised SVG carries none
+     of its stylesheet, so every painted property has to be copied onto the
+     clone as an inline style first. Copying the computed values rather than
+     the rules means the export comes out in whatever theme and visibility
+     setting is on screen, without a second palette to keep in step. */
+  var PAINT = [
+    'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray',
+    'stroke-linejoin', 'stroke-linecap', 'opacity', 'visibility',
+    'font-family', 'font-size', 'font-weight', 'font-style',
+    'letter-spacing', 'text-anchor', 'text-transform', 'marker-end'
+  ];
+
+  function inlineOne(src, dst) {
+    if (!src.tagName) { return; }
+    var tag = String(src.tagName).toLowerCase();
+    if (tag === 'title') { return; }
+    var cs = window.getComputedStyle(src);
+    var out = '', i, v;
+    for (i = 0; i < PAINT.length; i++) {
+      v = cs.getPropertyValue(PAINT[i]);
+      if (v) { out += PAINT[i] + ':' + v + ';'; }
+    }
+    dst.setAttribute('style', out);
+    dst.removeAttribute('class');
+  }
+
+  function inlineStyles(src, dst) {
+    inlineOne(src, dst);
+    var a = src.querySelectorAll('*');
+    var b = dst.querySelectorAll('*');
+    for (var i = 0; i < a.length && i < b.length; i++) {
+      inlineOne(a[i], b[i]);
+    }
+  }
+
+  function download(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  /* which is 'fit' for the whole walk or 'view' for exactly what is on screen.
+     For 'fit' the camera is briefly reset, serialised and put back; that all
+     happens inside one turn of the event loop, so nothing flickers. */
+  function toPng(host, which, name, scale) {
+    var saved = null;
+    if (which === 'fit' && view.manual) {
+      saved = snapshotView();
+      resetView();
+      if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
+    }
+
+    var svg = host.querySelector('svg');
+    if (!svg) { if (saved) { restoreView(saved); } return; }
+
+    var rect = svg.getBoundingClientRect();
+    var vb = (svg.getAttribute('viewBox') || '').split(/\s+/);
+    var vw = parseFloat(vb[2]) || rect.width || 800;
+    var vh = parseFloat(vb[3]) || rect.height || 600;
+    var k = scale || 2;
+    var w = Math.max(1, Math.round(vw * k));
+    var h = Math.max(1, Math.round(vh * k));
+
+    var clone = svg.cloneNode(true);
+    inlineStyles(svg, clone);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+    clone.setAttribute('width', w);
+    clone.setAttribute('height', h);
+    clone.removeAttribute('style');
+    var xml = new XMLSerializer().serializeToString(clone);
+
+    if (saved) {
+      restoreView(saved);
+      if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
+    }
+
+    /* A transparent PNG dropped on a white slide loses every pale stroke, so
+       paint the pane's own background in first. */
+    var bg = window.getComputedStyle(host).backgroundColor;
+    if (!bg || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)') {
+      var pane = host.parentNode;
+      bg = pane ? window.getComputedStyle(pane).backgroundColor : '#ffffff';
+    }
+
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      if (c.toBlob) {
+        c.toBlob(function (blob) { if (blob) { download(blob, name); } },
+          'image/png');
+      }
+    };
+    img.onerror = function () {
+      if (NS.term && NS.term.print) {
+        NS.term.print('the diagram could not be turned into a PNG', 'err');
+      }
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+  }
+
   function el(name, attrs) {
     var node = document.createElementNS(SVGNS, name);
     if (attrs) {
@@ -584,6 +710,8 @@
     resetView: resetView,
     zoomBy: zoomBy,
     fit: fit,
+    toPng: toPng,
+    isZoomed: function () { return view.manual; },
     NODE_W: NODE_W,
     NODE_H: NODE_H
   };
