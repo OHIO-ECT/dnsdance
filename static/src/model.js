@@ -112,11 +112,29 @@
       name: resolverLabel, sub: resolverSub, step: 0
     });
 
+    /* How many times this pair of boxes has already exchanged a question and an
+       answer. The renderer pushes each repeat visit further out so the root
+       being asked three times in one walk does not draw three arrows on top of
+       each other. */
+    var visits = {};
+    function visitOf(from, to) {
+      var key = [from, to].sort().join('|');
+      var v = visits[key] || 0;
+      visits[key] = v + 1;
+      return v;
+    }
+
     var n = 1;
     edges.push({
-      from: CLIENT, to: RESOLVER, n: n++, kind: 'query', step: 0,
-      label: mode === 'recursive' ? 'one question' : ''
+      from: CLIENT, to: RESOLVER, n: n, kind: 'query', step: 0,
+      visit: visitOf(CLIENT, RESOLVER),
+      label: mode === 'recursive' ? 'one question' : '',
+      tip: 'Arrow ' + n + ': you ask one question.\n'
+        + (mode === 'recursive'
+          ? 'That is the only thing you do. The resolver goes and does the rest.'
+          : 'Everything after this is the resolver working on your behalf.')
     });
+    n++;
 
     for (i = 0; i < hops.length; i++) {
       hop = hops[i];
@@ -146,24 +164,33 @@
       });
       node.lastStep = i + 1;
 
+      var visit = visitOf(RESOLVER, key);
       edges.push({
-        from: RESOLVER, to: key, n: n++, kind: 'query', step: i + 1,
-        label: '', hop: i
+        from: RESOLVER, to: key, n: n, kind: 'query', step: i + 1,
+        visit: visit, label: '', hop: i, tip: askTip(n, hop)
       });
+      n++;
       edges.push({
-        from: key, to: RESOLVER, n: n++, kind: hop.kind, step: i + 1,
-        label: edgeLabel(hop), hop: i
+        from: key, to: RESOLVER, n: n, kind: hop.kind, step: i + 1,
+        visit: visit, label: edgeLabel(hop), hop: i, tip: replyTip(n, hop)
       });
+      n++;
     }
 
     var last = hops.length ? hops[hops.length - 1] : null;
     if (run.done && last) {
       edges.push({
-        from: RESOLVER, to: CLIENT, n: n++,
+        from: RESOLVER, to: CLIENT, n: n,
         kind: last.kind === 'answer' ? 'answer' : last.kind,
         step: hops.length + 1,
-        label: 'the answer'
+        visit: visitOf(RESOLVER, CLIENT),
+        label: 'the answer',
+        tip: 'Arrow ' + n + ': the finished answer comes back to you.\n'
+          + 'You asked once and were answered once. The ' + hops.length
+          + ' quer' + (hops.length === 1 ? 'y' : 'ies') + ' in between are what '
+          + 'that cost.'
       });
+      n++;
     }
 
     /* Rows only mean anything for hierarchy nodes. Give every node that has one
@@ -187,6 +214,46 @@
     empty: 'nothing useful',
     query: ''
   };
+
+  function serverLabel(hop) {
+    var name = (hop.server.name || '').replace(/\.$/, '');
+    return name ? name + ' (' + hop.server.ip + ')' : hop.server.ip;
+  }
+
+  /* Tooltips. Said in words rather than jargon, because the person reading one
+     is usually the student who did not follow the last sentence out loud. */
+  function askTip(n, hop) {
+    var lines = ['Arrow ' + n + ': the question going out.'];
+    lines.push('Asking ' + serverLabel(hop) + ' for '
+      + hop.qname.replace(/\.$/, '') + ' ' + hop.qtype + '.');
+    if (hop.sub) {
+      lines.push('Part of a detour to find a nameserver address that should '
+        + 'have arrived as glue.');
+    }
+    if (!hop.rd) {
+      lines.push('Recursion desired is off, so this server must answer from '
+        + 'what it knows and may not go and ask anyone else.');
+    }
+    lines.push('');
+    lines.push(hop.command);
+    return lines.join('\n');
+  }
+
+  function replyTip(n, hop) {
+    var lines = ['Arrow ' + n + ': the response coming back.'];
+    lines.push(hop.narration || '');
+    var facts = [];
+    if (hop.rcode) { facts.push(hop.rcode); }
+    if (hop.elapsed_ms !== undefined) { facts.push(hop.elapsed_ms + ' ms'); }
+    if (hop.bytes) { facts.push(hop.bytes + ' bytes'); }
+    if (hop.transport) { facts.push('over ' + hop.transport.toUpperCase()); }
+    if (hop.flags && hop.flags.aa) { facts.push('authoritative'); }
+    if (facts.length) { lines.push(''); lines.push(facts.join(', ')); }
+    if (hop.dnssec && hop.dnssec.state === 'proven-unsigned') {
+      lines.push('NSEC3 here is a signed proof that the child zone has no key.');
+    }
+    return lines.join('\n');
+  }
 
   function edgeLabel(hop) {
     var base = EDGE_LABEL[hop.kind] || hop.kind;

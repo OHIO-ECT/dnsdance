@@ -43,6 +43,8 @@
   --dd-role-client: #d9822b;
   --dd-role-host: #cc2222;
   --dd-step: #d11149;
+  --dd-query: #1f63c8;           /* every question, blue and dashed */
+  --dd-reply: #0e7a55;           /* every ordinary answer, green and solid */
 }
 
 html[data-theme="dark"] {
@@ -72,6 +74,8 @@ html[data-theme="dark"] {
   --dd-role-client: #f0a95c;
   --dd-role-host: #f27272;
   --dd-step: #ff7a96;
+  --dd-query: #6ea8f0;
+  --dd-reply: #4fc296;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -102,6 +106,8 @@ html[data-theme="dark"] {
     --dd-role-client: #f0a95c;
     --dd-role-host: #f27272;
     --dd-step: #ff7a96;
+    --dd-query: #6ea8f0;
+    --dd-reply: #4fc296;
   }
 }
 
@@ -346,12 +352,26 @@ html[data-theme="dark"] .dd-sbtn.is-primary { color: #10201a; }
 .dd-glyph { fill: none; stroke: currentColor; stroke-width: 1.6; }
 .dd-glyph-fill { fill: currentColor; stroke: none; }
 
+/* Questions are blue and dashed, ordinary answers green and solid, and
+   anything that went wrong keeps a colour that says so. The dash is not
+   decoration: blue against green is the worst pair there is for the commonest
+   colour blindness, so the line style has to carry the same meaning on its
+   own. */
 .dd-edge { fill: none; stroke-width: 2; }
-.dd-edge.is-q { stroke: var(--dd-line); stroke-dasharray: 5 4; }
-.dd-edge.is-ok { stroke: var(--dd-ok); }
-.dd-edge.is-ref { stroke: var(--dd-role-tld); }
+.dd-edge.is-q { stroke: var(--dd-query); stroke-dasharray: 5 4; }
+.dd-edge.is-reply { stroke: var(--dd-reply); }
 .dd-edge.is-warn { stroke: var(--dd-warn); }
 .dd-edge.is-bad { stroke: var(--dd-bad); }
+
+/* An invisible fat copy of each curve, purely to make the tooltip catchable. */
+.dd-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: help;
+}
+.dd-step { cursor: help; }
 .dd-edge.is-past { opacity: 0.4; }
 .dd-edge.is-current { stroke-width: 3.5; }
 

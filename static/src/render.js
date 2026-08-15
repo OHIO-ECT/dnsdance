@@ -49,6 +49,12 @@
     return t;
   }
 
+  function titleEl(s) {
+    var t = el('title');
+    t.textContent = s;
+    return t;
+  }
+
   function truncate(s, n) {
     if (!s) { return ''; }
     return s.length > n ? s.slice(0, n - 1) + '~' : s;
@@ -75,12 +81,16 @@
     return { x: cx + dx * s, y: cy + dy * s };
   }
 
+  /* Every question is blue, every ordinary answer is green, and anything that
+     went wrong keeps a colour that says so. A referral and an answer therefore
+     stop differing by colour, so the label under the arrow is what separates
+     them now. */
   function edgeClass(kind) {
     if (kind === 'query') { return 'is-q'; }
-    if (kind === 'answer' || kind === 'connect') { return 'is-ok'; }
-    if (kind === 'referral' || kind === 'cname') { return 'is-ref'; }
     if (kind === 'nxdomain' || kind === 'nodata') { return 'is-warn'; }
-    return 'is-bad';
+    if (kind === 'refused' || kind === 'servfail' || kind === 'timeout'
+        || kind === 'unreachable' || kind === 'empty') { return 'is-bad'; }
+    return 'is-reply';
   }
 
   function towerGlyph() {
@@ -141,47 +151,151 @@
     return g;
   }
 
-  function drawEdge(edge, a, b, bow, state) {
-    var frag = document.createDocumentFragment();
+  /* Where an edge's curve runs. Separate from drawing it, because the badges
+     have to be placed against each other before anything is committed to the
+     DOM. */
+  function edgeGeom(edge, a, b) {
     var pa = anchor(a, b);
     var pb = anchor(b, a);
     var dx = pb.x - pa.x, dy = pb.y - pa.y;
     var len = Math.sqrt(dx * dx + dy * dy) || 1;
-    var off = bow * Math.min(34, len * 0.16) * (Math.abs(bow) > 1 ? 0.8 : 1);
+
+    /* Normalise the perpendicular so it always points down the screen, and to
+       the right when the arrow is vertical.
+
+       This is the whole of the bug that had a question sitting exactly on top
+       of its own answer. The perpendicular used to be taken straight from pa to
+       pb, but a reply travels the other way, so its perpendicular came out
+       negated. The bow sign was negated too, the two cancelled, and both halves
+       of a pair resolved to an identical control point: one curve, drawn twice
+       in opposite directions. Pinning the perpendicular to a fixed screen
+       direction means the sign of the bow is the only thing choosing a side, so
+       under and over mean the same thing whichever way the arrow runs. */
+    var px = -dy / len, py = dx / len;
+    if (py < 0 || (py === 0 && px < 0)) { px = -px; py = -py; }
+
+    /* Questions bow under, answers bow over. Repeat visits to the same server
+       push further out, because one walk asks the root three times and all
+       three pairs would otherwise share two curves. */
+    var visit = edge.visit || 0;
+    var side = edge.kind === 'query' ? 1 : -1;
+    var off = side * Math.min(34, len * 0.16) * (1 + visit * 0.9);
     var mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
-    var cx = mx + (-dy / len) * off * 2;
-    var cy = my + (dx / len) * off * 2;
+    return {
+      pa: pa, pb: pb,
+      cx: mx + px * off * 2,
+      cy: my + py * off * 2
+    };
+  }
 
-    var cls = 'dd-edge ' + edgeClass(edge.kind) + (state ? ' ' + state : '');
-    var path = el('path', {
-      'class': cls,
-      d: 'M ' + pa.x + ' ' + pa.y + ' Q ' + cx + ' ' + cy + ' ' + pb.x + ' ' + pb.y,
-      'marker-end': 'url(#dd-arrowhead)'
-    });
-    frag.appendChild(path);
-
-    /* Badge off the midpoint, toward the far end. See the header note.
-
-       0.72 and 0.28 are the same point measured from opposite ends, so a query
-       and its reply landed on top of each other and only the bow held them
-       apart, which is not enough at short range. Pulling them to 0.64 and 0.30
-       separates them along the curve as well as across it. */
-    var t = edge.kind === 'query' ? 0.64 : 0.30;
+  function pointAt(g, t) {
     var u = 1 - t;
-    var lx = u * u * pa.x + 2 * u * t * cx + t * t * pb.x;
-    var ly = u * u * pa.y + 2 * u * t * cy + t * t * pb.y;
+    return {
+      x: u * u * g.pa.x + 2 * u * t * g.cx + t * t * g.pb.x,
+      y: u * u * g.pa.y + 2 * u * t * g.cy + t * t * g.pb.y
+    };
+  }
 
-    var badge = el('g', {
-      'class': 'dd-step' + (state ? ' ' + state : '')
-    });
+  /* Badges sit off the midpoint, toward the far end, because every arrow in
+     this diagram has one end on the resolver and midpoint badges pile into one
+     narrow band. The first entry in each list is the preferred spot; the rest
+     are fallbacks the placement pass slides along to when the preferred one is
+     already taken. */
+  var QUERY_TS = [0.72, 0.80, 0.64, 0.87, 0.56, 0.48, 0.40];
+  var REPLY_TS = [0.28, 0.20, 0.36, 0.13, 0.44, 0.52, 0.60];
+
+  var BADGE_R = 13;
+  var BADGE_SEP = 27;
+  var LABEL_DY = 24;
+
+  function labelBox(pt, label) {
+    if (!label) { return null; }
+    /* dd-edge-label is 10px monospace, so a character is about 6px wide. */
+    var w = label.length * 6 + 8;
+    return {
+      x0: pt.x - w / 2, x1: pt.x + w / 2,
+      y0: pt.y + LABEL_DY - 9, y1: pt.y + LABEL_DY + 4
+    };
+  }
+
+  function badgeBox(pt) {
+    return {
+      x0: pt.x - BADGE_R, x1: pt.x + BADGE_R,
+      y0: pt.y - BADGE_R, y1: pt.y + BADGE_R
+    };
+  }
+
+  function boxHit(a, b) {
+    return !(a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0);
+  }
+
+  /* How badly a candidate position clashes with everything already placed.
+     Counting rather than returning a boolean means that when a diagram is
+     genuinely crowded we can still pick the least bad spot instead of giving
+     up and stacking. */
+  function clashes(pt, lbox, placed) {
+    var n = 0, i, p, dx, dy;
+    var bb = badgeBox(pt);
+    for (i = 0; i < placed.length; i++) {
+      p = placed[i];
+      dx = pt.x - p.badge.x;
+      dy = pt.y - p.badge.y;
+      if (Math.sqrt(dx * dx + dy * dy) < BADGE_SEP) { n += 2; }
+      if (p.box && boxHit(bb, p.box)) { n += 1; }
+      if (lbox) {
+        if (boxHit(lbox, badgeBox(p.badge))) { n += 1; }
+        if (p.box && boxHit(lbox, p.box)) { n += 1; }
+      }
+    }
+    return n;
+  }
+
+  /* Slide each badge along its own curve until it stops colliding. Sliding
+     rather than nudging sideways keeps every number sitting on the arrow it
+     belongs to, which is the entire point of numbering them. Edges are placed
+     in arrow order, so the earliest arrows keep their preferred position and
+     later ones do the moving. */
+  function placeBadge(edge, g, placed) {
+    var cands = edge.kind === 'query' ? QUERY_TS : REPLY_TS;
+    var best = null, bestN = -1, i, t, pt, lbox, n;
+    for (i = 0; i < cands.length; i++) {
+      t = cands[i];
+      pt = pointAt(g, t);
+      lbox = labelBox(pt, edge.label);
+      n = clashes(pt, lbox, placed);
+      if (n === 0) { return { badge: pt, box: lbox }; }
+      if (bestN < 0 || n < bestN) { bestN = n; best = { badge: pt, box: lbox }; }
+    }
+    return best;
+  }
+
+  function buildEdge(edge, g, spot, state) {
+    var frag = document.createDocumentFragment();
+    var d = 'M ' + g.pa.x + ' ' + g.pa.y + ' Q ' + g.cx + ' ' + g.cy
+      + ' ' + g.pb.x + ' ' + g.pb.y;
+    var cls = 'dd-edge ' + edgeClass(edge.kind) + (state ? ' ' + state : '');
+
+    /* A 2px stroke is a miserable hover target, so an invisible fat copy of the
+       same curve sits underneath and carries the tooltip. */
+    var hit = el('path', { 'class': 'dd-edge-hit', d: d });
+    if (edge.tip) { hit.appendChild(titleEl(edge.tip)); }
+    frag.appendChild(hit);
+
+    frag.appendChild(el('path', {
+      'class': cls, d: d, 'marker-end': 'url(#dd-arrowhead)'
+    }));
+
+    var lx = spot.badge.x, ly = spot.badge.y;
+    var badge = el('g', { 'class': 'dd-step' + (state ? ' ' + state : '') });
     badge.appendChild(el('circle', { cx: lx, cy: ly, r: 10 }));
     var num = text(lx, ly + 4, '', String(edge.n));
     num.setAttribute('text-anchor', 'middle');
     badge.appendChild(num);
+    if (edge.tip) { badge.appendChild(titleEl(edge.tip)); }
     frag.appendChild(badge);
 
     if (edge.label) {
-      var lbl = text(lx, ly + 24, 'dd-edge-label', edge.label);
+      var lbl = text(lx, ly + LABEL_DY, 'dd-edge-label', edge.label);
       if (state) { lbl.setAttribute('class', 'dd-edge-label ' + state); }
       frag.appendChild(lbl);
     }
@@ -249,27 +363,36 @@
 
     /* Edges first so the boxes sit on top of the curves.
 
-       A walk revisits servers. The root gets asked once for the name, again for
-       a nameserver address it failed to glue, and again for an alias in another
-       zone, so three outbound arrows share one pair of endpoints. Bowing merely
-       out and back would stack all three on two curves. Instead each successive
-       edge across the same pair takes the next offset in +1, -1, +2, -2, which
-       keeps the out and back of any one visit on opposite sides and fans
-       repeat visits clear of each other. */
-    var pairSeen = {};
-    var frags = [];
+       Two passes, because a badge cannot be positioned without knowing where
+       the other badges went. Several pairs of boxes converge on the resolver,
+       so curves belonging to entirely different hops pass through the same
+       region and their numbers land on each other; fanning by visit index only
+       ever separated repeat visits to the same pair. */
+    var geoms = [];
+    var spots = [];
+    var j;
     for (i = 0; i < graph.edges.length; i++) {
       var edge = graph.edges[i];
-      if (edge.step > cursor) { continue; }
+      if (edge.step > cursor) { geoms.push(null); continue; }
       var a = placed[edge.from], b = placed[edge.to];
-      if (!a || !b) { continue; }
-      var pairKey = [edge.from, edge.to].sort().join('|');
-      var seen = pairSeen[pairKey] || 0;
-      pairSeen[pairKey] = seen + 1;
-      var bow = (seen % 2 === 0 ? 1 : -1) * (1 + Math.floor(seen / 2));
-      var state = edge.step === cursor ? 'is-current'
-        : (edge.step < cursor ? 'is-past' : '');
-      frags.push(drawEdge(edge, a, b, bow, state));
+      if (!a || !b) { geoms.push(null); continue; }
+      var g = edgeGeom(edge, a, b);
+      geoms.push(g);
+      var spot = placeBadge(edge, g, spots);
+      spots.push(spot);
+      grow(spot.badge.x - BADGE_R, spot.badge.y - BADGE_R);
+      grow(spot.badge.x + BADGE_R, spot.badge.y + BADGE_R + LABEL_DY);
+    }
+
+    var frags = [];
+    var at = 0;
+    for (i = 0; i < graph.edges.length; i++) {
+      if (!geoms[i]) { continue; }
+      var e = graph.edges[i];
+      var st = e.step === cursor ? 'is-current'
+        : (e.step < cursor ? 'is-past' : '');
+      frags.push(buildEdge(e, geoms[i], spots[at], st));
+      at += 1;
     }
     for (i = 0; i < frags.length; i++) { stage.appendChild(frags[i]); }
 
