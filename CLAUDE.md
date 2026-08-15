@@ -144,12 +144,18 @@ Acceptance cases worth keeping working:
 3. **Keep the `TODO.md` Remaining table sorted by tier**, S to L, then by ID
    within a tier. Re-sort on every edit. The same order applies when summarising
    it in chat.
-4. **No build order opinion.** Do not lead a backlog with a hardest first
-   ordering. If a sequence is genuinely required, surface the dependency, not
-   the difficulty.
-5. **Images live in `static/images/` and are referenced relatively.** The brand
+4. **Present the TODO as Done, then Remaining, then notes and suggested next
+   steps.** That is the order in `TODO.md` and the order to use every time it is
+   summarised in chat. Shipped work first says where the project stands; the
+   summary then closes on something actionable rather than trailing off.
+5. **No build order opinion in the table.** Do not sort a backlog hardest first
+   or bake a priority into the row order; the tier and ID sort is the only
+   order. The closing next steps paragraph is the one place a recommendation
+   belongs, and it argues from dependencies, or from a defect being a defect,
+   never from difficulty.
+6. **Images live in `static/images/` and are referenced relatively.** The brand
    mark follows the house convention `ducky-small-canvas-clear-<tool>.png`.
-6. **`iz.css` is vendored, not authored here.** It is a copy of
+7. **`iz.css` is vendored, not authored here.** It is a copy of
    `OHIO-ECT/izzy-tools` at `iz/iz.css`. DigSite links `../iz.css` from a shared
    docroot; dnsdance sits at its own domain root so the relative path cannot
    work. Do not reformat it, and `tests/scan.py` exempts it from the dash rule.
