@@ -291,6 +291,7 @@ html[data-theme="dark"] .dd-sbtn.is-primary { color: #10201a; }
   overflow: hidden;
 }
 .dd-pane {
+  position: relative;
   background: var(--dd-panel);
   border: 1px solid var(--dd-edge);
   border-radius: var(--dd-radius);
@@ -403,22 +404,55 @@ html.dd-term-min .dd-tree { padding-bottom: 12px; }
 .dd-edge.is-warn { stroke: var(--dd-warn); }
 .dd-edge.is-bad { stroke: var(--dd-bad); }
 
-/* An invisible fat copy of each curve, purely to make the tooltip catchable. */
+/* An invisible fat copy of each curve, purely to make the tooltip catchable.
+   The visible line sits on top of it and must not take the pointer, or the
+   hover target flips every time the cursor crosses the stroke and the tooltip
+   never settles. */
 .dd-edge-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 16;
+  stroke-width: 18;
   pointer-events: stroke;
-  cursor: help;
 }
-.dd-step { cursor: help; }
-.dd-edge.is-past { opacity: 0.4; }
-.dd-edge.is-current { stroke-width: 3.5; }
+.dd-edge, .dd-edge-label { pointer-events: none; }
+[data-tip] { cursor: help; }
 
-.dd-arrowhead { fill: currentColor; }
+/* Tooltip. Native SVG titles wait about a second and render at OS size, which
+   is useless on a projector, so this is ours: instant, themed, and readable
+   from the back of a room. */
+.dd-tip {
+  position: absolute;
+  z-index: 45;
+  max-width: 360px;
+  padding: 7px 10px;
+  border-radius: var(--dd-radius);
+  border: 1px solid var(--dd-edge);
+  background: var(--dd-panel);
+  color: var(--dd-ink);
+  box-shadow: var(--dd-shadow-lg);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  pointer-events: none;
+  display: none;
+}
+.dd-tip.is-on { display: block; }
+html.dd-hivis .dd-tip { font-size: 0.92rem; }
+/* Completed hops fade well back so the exchange being narrated is the one the
+   eye lands on. They stay visible, because the accumulating picture is the
+   point of the whole tool, but they stop competing. */
+.dd-edge.is-past { opacity: 0.22; }
+.dd-edge.is-current { stroke-width: 4; }
+
+.dd-arrowhead { fill: var(--dd-reply); }
+.dd-head-q { fill: var(--dd-query); }
+.dd-head-reply { fill: var(--dd-reply); }
+.dd-head-warn { fill: var(--dd-warn); }
+.dd-head-bad { fill: var(--dd-bad); }
 .dd-step circle { fill: var(--dd-step); stroke: var(--dd-panel); stroke-width: 1.5; }
 .dd-step text { fill: #fff; font-size: 11px; font-weight: bold; }
-.dd-step.is-past { opacity: 0.45; }
+.dd-step.is-past { opacity: 0.3; }
+.dd-edge-label.is-past { opacity: 0.35; }
 .dd-step.is-current circle { stroke: var(--dd-ink); stroke-width: 2.5; }
 .dd-edge-label {
   font-size: 10px;

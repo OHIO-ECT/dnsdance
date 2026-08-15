@@ -112,7 +112,17 @@
     });
 
     host.addEventListener('pointermove', function (e) {
-      if (!panning) { return; }
+      if (!panning) {
+        var target = e.target && e.target.closest
+          ? e.target.closest('[data-tip]') : null;
+        if (target) {
+          showTip(host, target.getAttribute('data-tip'), e.clientX, e.clientY);
+        } else {
+          hideTip();
+        }
+        return;
+      }
+      hideTip();
       var svg = host.querySelector('svg');
       if (!svg) { return; }
       var m = svg.getScreenCTM();
@@ -140,6 +150,7 @@
     }
     host.addEventListener('pointerup', endPan);
     host.addEventListener('pointercancel', endPan);
+    host.addEventListener('pointerleave', hideTip);
     host.addEventListener('dblclick', function () { fit(); });
   }
 
@@ -292,10 +303,43 @@
     return t;
   }
 
-  function titleEl(s) {
-    var t = el('title');
-    t.textContent = s;
-    return t;
+  /* ---- tooltip ---------------------------------------------------------
+
+     A native SVG <title> waits about a second and draws at OS size, which is
+     no use in front of a class, so hovering is handled here instead. The text
+     rides on a data-tip attribute so one delegated handler can find it with
+     closest() from whatever child the pointer actually landed on. */
+  var tipEl = null;
+
+  function ensureTip(host) {
+    if (tipEl && tipEl.parentNode) { return tipEl; }
+    tipEl = document.createElement('div');
+    tipEl.className = 'dd-tip';
+    /* On the pane rather than the scroll box, so it is never clipped. */
+    (host.parentNode || host).appendChild(tipEl);
+    return tipEl;
+  }
+
+  function hideTip() {
+    if (tipEl) { tipEl.classList.remove('is-on'); }
+  }
+
+  function showTip(host, textValue, clientX, clientY) {
+    var t = ensureTip(host);
+    t.textContent = textValue;
+    t.classList.add('is-on');
+
+    var pane = t.offsetParent || host.parentNode || host;
+    var box = pane.getBoundingClientRect();
+    var w = t.offsetWidth, h = t.offsetHeight;
+    var x = clientX - box.left + 16;
+    var y = clientY - box.top + 16;
+    /* Flip rather than overflow, so a tooltip near the right or bottom edge
+       stays inside the pane. */
+    if (x + w > box.width - 4) { x = clientX - box.left - w - 12; }
+    if (y + h > box.height - 4) { y = clientY - box.top - h - 12; }
+    t.style.left = Math.max(4, x) + 'px';
+    t.style.top = Math.max(4, y) + 'px';
   }
 
   function truncate(s, n) {
@@ -310,8 +354,132 @@
     return { x: RIGHT_X + node.col * COL_X, y: PAD + node.row * ROW_Y };
   }
 
+  /* ---- anchor fanning --------------------------------------------------
+
+     Every hierarchy arrow has one end on the resolver, so a nine query walk
+     runs eighteen curves into a single box. Anchoring each one where its own
+     direction happens to cross the box edge puts most of them within a few
+     pixels of each other, and near the box they become one rope.
+
+     So the anchors are dealt out rather than computed independently: each box
+     hands every arrow touching it its own slot, spread around the perimeter in
+     the order the arrows leave. Arrows still point where they point, they just
+     start and land somewhere distinguishable. */
+  var PERIM = 2 * (NODE_W + NODE_H);
+  var SLOT_GAP = 15;
+
+  function arcPoint(node, s) {
+    s = ((s % PERIM) + PERIM) % PERIM;
+    var x = node.x, y = node.y;
+    if (s < NODE_W) { return { x: x + s, y: y }; }
+    if (s < NODE_W + NODE_H) { return { x: x + NODE_W, y: y + (s - NODE_W) }; }
+    if (s < 2 * NODE_W + NODE_H) {
+      return { x: x + NODE_W - (s - NODE_W - NODE_H), y: y + NODE_H };
+    }
+    return { x: x, y: y + NODE_H - (s - 2 * NODE_W - NODE_H) };
+  }
+
+  function arcOf(node, p) {
+    var e = 0.01;
+    if (Math.abs(p.y - node.y) < e) { return p.x - node.x; }
+    if (Math.abs(p.x - (node.x + NODE_W)) < e) {
+      return NODE_W + (p.y - node.y);
+    }
+    if (Math.abs(p.y - (node.y + NODE_H)) < e) {
+      return NODE_W + NODE_H + (node.x + NODE_W - p.x);
+    }
+    return 2 * NODE_W + NODE_H + (node.y + NODE_H - p.y);
+  }
+
+  /* Push a sorted list apart until neighbours are at least gap apart, then
+     slide the whole run back inside the usable span. If they still will not
+     fit, share the span evenly and accept the crowding. */
+  function spread(us, gap) {
+    var n = us.length, i;
+    if (n < 2) { return us; }
+    for (i = 1; i < n; i++) {
+      if (us[i] - us[i - 1] < gap) { us[i] = us[i - 1] + gap; }
+    }
+    var lo = gap, hi = PERIM - gap;
+    var over = us[n - 1] - hi;
+    if (over > 0) {
+      for (i = 0; i < n; i++) { us[i] -= over; }
+      for (i = n - 2; i >= 0; i--) {
+        if (us[i + 1] - us[i] < gap) { us[i] = us[i + 1] - gap; }
+      }
+    }
+    if (us[0] < lo) {
+      var span = hi - lo;
+      for (i = 0; i < n; i++) { us[i] = lo + span * (i / (n - 1)); }
+    }
+    return us;
+  }
+
+  /* Slots for every arrow touching every box. Returns, per edge index, the
+     point each end should use. */
+  function assignAnchors(edges, placed) {
+    var byNode = {}, out = {}, i, e, a, b;
+
+    function note(key, idx, end, self, other) {
+      if (!byNode[key]) { byNode[key] = []; }
+      byNode[key].push({ idx: idx, end: end, self: self, other: other });
+    }
+
+    for (i = 0; i < edges.length; i++) {
+      e = edges[i];
+      a = placed[e.from];
+      b = placed[e.to];
+      if (!a || !b) { continue; }
+      out[i] = {};
+      note(e.from, i, 'pa', a, b);
+      note(e.to, i, 'pb', b, a);
+    }
+
+    for (var key in byNode) {
+      if (!Object.prototype.hasOwnProperty.call(byNode, key)) { continue; }
+      var list = byNode[key];
+      var node = list[0].self;
+      var mx = 0, my = 0, j;
+
+      for (j = 0; j < list.length; j++) {
+        var it = list[j];
+        var dx = (it.other.x - it.self.x);
+        var dy = (it.other.y - it.self.y);
+        var len = Math.sqrt(dx * dx + dy * dy) || 1;
+        mx += dx / len; my += dy / len;
+        it.ideal = arcOf(node, anchor(it.self, it.other));
+      }
+
+      /* Put the seam of the perimeter behind the box, opposite the way the
+         arrows are heading, so the slots never have to wrap around it. */
+      var mlen = Math.sqrt(mx * mx + my * my) || 1;
+      var back = {
+        x: node.x + NODE_W / 2 - (mx / mlen) * (NODE_W + NODE_H),
+        y: node.y + NODE_H / 2 - (my / mlen) * (NODE_W + NODE_H)
+      };
+      var sBack = arcOf(node, anchor(node, {
+        x: back.x - NODE_W / 2, y: back.y - NODE_H / 2
+      }));
+
+      for (j = 0; j < list.length; j++) {
+        list[j].u = ((list[j].ideal - sBack) % PERIM + PERIM) % PERIM;
+      }
+      list.sort(function (p, q) { return p.u - q.u; });
+
+      var us = [];
+      for (j = 0; j < list.length; j++) { us.push(list[j].u); }
+      spread(us, SLOT_GAP);
+
+      for (j = 0; j < list.length; j++) {
+        out[list[j].idx][list[j].end] = arcPoint(node, us[j] + sBack);
+      }
+    }
+    return out;
+  }
+
   /* Where the line from one box to another leaves the first box. Anchoring on
-     the facing edge rather than the centre keeps the arrowhead off the text. */
+     the facing edge rather than the centre keeps the arrowhead off the text.
+     Still used to work out each arrow's ideal slot before they are dealt out. */
   function anchor(from, to) {
     var cx = from.x + NODE_W / 2, cy = from.y + NODE_H / 2;
     var tx = to.x + NODE_W / 2, ty = to.y + NODE_H / 2;
@@ -335,6 +503,15 @@
         || kind === 'unreachable' || kind === 'empty') { return 'is-bad'; }
     return 'is-reply';
   }
+
+  /* A marker cannot inherit the colour of the path that references it, so
+     there is one head per edge colour rather than one grey head for all. */
+  var HEADS = {
+    'is-q': 'dd-head-q',
+    'is-reply': 'dd-head-reply',
+    'is-warn': 'dd-head-warn',
+    'is-bad': 'dd-head-bad'
+  };
 
   function towerGlyph() {
     var g = el('g', { transform: 'translate(12,11)' });
@@ -386,10 +563,9 @@
     g.appendChild(text(46, 32, 'dd-node-name', truncate(node.name, 24)));
     g.appendChild(text(46, 47, 'dd-node-sub', truncate(node.sub || '', 26)));
     if (node.zone) {
-      var tip = el('title');
-      tip.textContent = node.name + ' at ' + node.sub
-        + ', authoritative for ' + NS.model.shortZone(node.zone);
-      g.appendChild(tip);
+      g.setAttribute('data-tip', (node.title || '') + '\n'
+        + node.name + ' at ' + node.sub + '\n'
+        + 'Answers for the zone ' + NS.model.shortZone(node.zone) + '.');
     }
     return g;
   }
@@ -397,9 +573,9 @@
   /* Where an edge's curve runs. Separate from drawing it, because the badges
      have to be placed against each other before anything is committed to the
      DOM. */
-  function edgeGeom(edge, a, b) {
-    var pa = anchor(a, b);
-    var pb = anchor(b, a);
+  function edgeGeom(edge, a, b, slot) {
+    var pa = (slot && slot.pa) ? slot.pa : anchor(a, b);
+    var pb = (slot && slot.pb) ? slot.pb : anchor(b, a);
     var dx = pb.x - pa.x, dy = pb.y - pa.y;
     var len = Math.sqrt(dx * dx + dy * dy) || 1;
 
@@ -516,16 +692,18 @@
     var frag = document.createDocumentFragment();
     var d = 'M ' + g.pa.x + ' ' + g.pa.y + ' Q ' + g.cx + ' ' + g.cy
       + ' ' + g.pb.x + ' ' + g.pb.y;
-    var cls = 'dd-edge ' + edgeClass(edge.kind) + (state ? ' ' + state : '');
+    var kindCls = edgeClass(edge.kind);
+    var cls = 'dd-edge ' + kindCls + (state ? ' ' + state : '');
 
     /* A 2px stroke is a miserable hover target, so an invisible fat copy of the
        same curve sits underneath and carries the tooltip. */
     var hit = el('path', { 'class': 'dd-edge-hit', d: d });
-    if (edge.tip) { hit.appendChild(titleEl(edge.tip)); }
+    if (edge.tip) { hit.setAttribute('data-tip', edge.tip); }
     frag.appendChild(hit);
 
     frag.appendChild(el('path', {
-      'class': cls, d: d, 'marker-end': 'url(#dd-arrowhead)'
+      'class': cls, d: d,
+      'marker-end': 'url(#' + (HEADS[kindCls] || 'dd-head-reply') + ')'
     }));
 
     var lx = spot.badge.x, ly = spot.badge.y;
@@ -534,7 +712,7 @@
     var num = text(lx, ly + 4, '', String(edge.n));
     num.setAttribute('text-anchor', 'middle');
     badge.appendChild(num);
-    if (edge.tip) { badge.appendChild(titleEl(edge.tip)); }
+    if (edge.tip) { badge.setAttribute('data-tip', edge.tip); }
     frag.appendChild(badge);
 
     if (edge.label) {
@@ -570,14 +748,17 @@
       'aria-label': 'DNS dance: the servers reached so far and the order they were asked'
     });
     var defs = el('defs');
-    var marker = el('marker', {
-      id: 'dd-arrowhead', viewBox: '0 0 10 10', refX: 9, refY: 5,
-      markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'
-    });
-    marker.appendChild(el('path', {
-      d: 'M 0 0 L 10 5 L 0 10 z', 'class': 'dd-arrowhead'
-    }));
-    defs.appendChild(marker);
+    var heads = ['dd-head-q', 'dd-head-reply', 'dd-head-warn', 'dd-head-bad'];
+    for (var hi = 0; hi < heads.length; hi++) {
+      var marker = el('marker', {
+        id: heads[hi], viewBox: '0 0 10 10', refX: 9, refY: 5,
+        markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'
+      });
+      marker.appendChild(el('path', {
+        d: 'M 0 0 L 10 5 L 0 10 z', 'class': 'dd-arrowhead ' + heads[hi]
+      }));
+      defs.appendChild(marker);
+    }
     svg.appendChild(defs);
 
     /* The user's zoom and pan wrap the auto fitted stage, so a redraw replaces
@@ -615,6 +796,13 @@
        so curves belonging to entirely different hops pass through the same
        region and their numbers land on each other; fanning by visit index only
        ever separated repeat visits to the same pair. */
+    var visible = [];
+    for (i = 0; i < graph.edges.length; i++) {
+      if (graph.edges[i].step <= cursor) { visible.push(graph.edges[i]); }
+    }
+    var slots = assignAnchors(visible, placed);
+    var slotAt = 0;
+
     var geoms = [];
     var spots = [];
     var j;
@@ -622,8 +810,10 @@
       var edge = graph.edges[i];
       if (edge.step > cursor) { geoms.push(null); continue; }
       var a = placed[edge.from], b = placed[edge.to];
+      var slot = slots[slotAt];
+      slotAt += 1;
       if (!a || !b) { geoms.push(null); continue; }
-      var g = edgeGeom(edge, a, b);
+      var g = edgeGeom(edge, a, b, slot);
       geoms.push(g);
       var spot = placeBadge(edge, g, spots);
       spots.push(spot);
@@ -699,6 +889,7 @@
     svg.setAttribute('width', '100%');
     svg.setAttribute('style', 'max-height:100%');
 
+    hideTip();
     host.innerHTML = '';
     host.appendChild(svg);
     applyView();

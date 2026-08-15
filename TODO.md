@@ -23,12 +23,13 @@ reading order.
 | D12 | Four docs pages, systemd unit, nginx vhost |
 | D13 | Unit, live, scan and screenshot test suites |
 | D17 | Bug fixed: a query and its reply no longer resolve to the same curve. The perpendicular is pinned to a fixed screen direction, so questions bow under and answers bow over whichever way the arrow runs |
-| D18 | Tooltip on every arrow and every number, carrying the question, what came back, the timing and the reproducing command. An invisible fat copy of each curve makes the 2px stroke catchable |
+| D18 | Tooltip on every arrow, number and box, carrying the question, what came back, the timing and the reproducing command. An invisible fat copy of each curve makes the 2px stroke catchable, and the tooltip is drawn by the page rather than the browser so it appears at once and is readable from the back of a room |
 | D19 | Queries blue and dashed, ordinary replies green and solid, failures still amber or red. Tokens set in all three palette blocks |
 | D26 | Badge placement pass. Each number slides along its own curve until it clears every number and label already placed, so repeat visits and converging pairs stop stacking |
 | D24 | One arrow per press of Next. The cursor counts arrows rather than round trips, so the counter number is the number drawn on the arrow. In live mode the packet goes out on the question half and the next press lands it |
 | D25 | Zoom and pan, by wheel, drag, buttons or the +, -, 0 keys, with Fit and double click to refit. The fit basis freezes while zoomed so stepping on cannot slide the diagram. Minimising the terminal now gives its reserved space back to the walk |
 | D21 | Export the diagram as a PNG, at twice screen resolution and in the theme on screen. The Save button asks which: the whole walk fitted, or exactly the view as zoomed |
+| D30 | Arrows no longer rope together. Every box deals each arrow touching it its own slot around its perimeter, arrowheads take the colour of their line, and completed hops fade well back so the exchange being narrated is the one the eye lands on |
 
 ## Remaining
 
@@ -42,7 +43,6 @@ Sorted by tier, S to L, then by ID.
 | D20 | M | Server picker within a referral | The set is shown as "named 13, asked 1"; let the instructor pick which one to ask and watch it still work | none |
 | D22 | M | Reverse lookup walk | `dig -x`, walking `in-addr.arpa`, which is the same mechanism with a surprising shape | none |
 | D23 | M | Per step timing chart | The numbers are collected already, so this is presentation only | none |
-| D30 | M | Arrows cross each other and the flow is hard to follow | Distinct from D17 (a query drawn on its own reply) and D26 (numbers stacking), both fixed. This is structural: every hierarchy arrow has one end on the resolver box, so a nine query walk radiates eighteen curves from a single point and they cross each other on the way out. Readable at arrow 4, dense by arrow 20, and zoom does not help because the crossing is in the layout rather than the scale. The most promising fix is the cheapest: `anchor()` in `render.js` puts every arrow on the box edge at whatever point the direction to the far box implies, so arrows to servers at similar angles leave from nearly the same spot. Give each arrow its own departure slot spread along the resolver's edge and the bundle opens up at the crowded end without moving anything else. Worth trying alongside that: fade completed hops much harder than the current 0.4, or a control that shows only the current exchange. Judge by eye with `tests/shot.py --every` and read the PNGs | none |
 | D27 | L | Compare two resolvers side by side | Ask 8.8.8.8 and 132.235.9.75 the same question and draw both. The validation demo currently needs two runs | none. D25 is done and the camera can already cope |
 | D28 | L | Full DNSSEC validation | Currently the chain of trust evidence is collected and labelled but signatures are not verified against the root trust anchor | none |
 | D29 | L | Query along a path over time | Re-run a walk on a timer to show TTLs expiring and hops reappearing | none |
@@ -75,6 +75,24 @@ Sorted by tier, S to L, then by ID.
   rules, is what makes the export come out in whatever theme and visibility
   setting is on screen without a second palette to maintain. Add any new painted
   property to `PAINT` or it will be missing from the export only.
+- **Tooltips are ours, not the browser's.** A native SVG `<title>` waits about a
+  second and draws at OS size, which is no use on a projector. The text rides on
+  a `data-tip` attribute and one delegated handler on `#dd-tree` finds it with
+  `closest()`. Two things this depends on: `.dd-edge` and `.dd-edge-label` must
+  stay `pointer-events: none` so the fat `.dd-edge-hit` copy is always the hover
+  target, and `.dd-pane` must stay `position: relative` so the tooltip is placed
+  against the pane and not clipped by the diagram's `overflow: hidden`.
+- **Anchors are dealt out, not computed per arrow.** `assignAnchors` in
+  `render.js` gives every arrow touching a box its own slot around that box's
+  perimeter, spread in the order the arrows leave, with the perimeter seam put
+  behind the box so slots never wrap. Without it eighteen arrows land within a
+  few pixels of each other on the resolver and read as one rope. Measured on the
+  finished `www.ohio.edu` walk: 22 endpoints on the left column, closest pair
+  14.8px against a `SLOT_GAP` of 15. Raise the gap and they spill further around
+  the box rather than crowding.
+- **There is one arrowhead marker per edge colour.** A marker cannot inherit the
+  colour of the path referencing it, so `HEADS` maps each edge class to its own
+  marker. A new edge colour needs a new marker or its head comes out green.
 - **Colour no longer separates a referral from an answer.** Both are green by
   design. The edge label under the arrow is the only thing that tells them
   apart, so do not drop it.
