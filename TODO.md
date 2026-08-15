@@ -37,6 +37,7 @@ reading order.
 | D14 | Brand mark, `ducky-small-clear-network-dnsdance.png`. Note the name breaks the `ducky-small-canvas-clear-<tool>` pattern, matching `izzy` at `media/tile_icons/ducky-small-clear-network-emulation.png` instead |
 | D16 | Favicons cut from the brand mark by `tools/icons.py`: a 16, a 32, a 180 for iOS and a multi size `favicon.ico`, linked from the app and all four docs pages |
 | D31 | Getting Started shown once on a first visit, remembered in `dnsdance.intro`, and skipped when the URL already carries a query so a prepared link is never covered by a modal |
+| D32 | A second client sharing the resolver. The cache lives in the walk state the browser posts back, so the server still holds nothing, and the records and TTLs in it are the real ones. Client one walks the tree, client two is answered from memory with no packet at all, and once the short lived answer expires client three re-walks only the bottom because the delegations are still warm |
 
 ## Remaining
 
@@ -47,7 +48,6 @@ Sorted by tier, S to L, then by ID.
 | D15 | S | Copy button on each step's command | The command is printed but has to be selected by hand | none |
 | D28 | L | Full DNSSEC validation | Currently the chain of trust evidence is collected and labelled but signatures are not verified against the root trust anchor | none |
 | D29 | L | Query along a path over time | Re-run a walk on a timer to show TTLs expiring and hops reappearing | none |
-| D32 | L | A second client sharing the resolver, to show caching | The payoff the learned pane currently only argues for. Client one walks the whole tree because its query is new; client two asks the same resolver the same name and is answered from what that resolver already holds, with no packet leaving at all, and the answer labelled with the seconds of TTL it has left. **This collides with "a server side cache" on the rejected list, and the resolution is that the cache must not live on the server.** Records already come back real, with real TTLs, so put them in the walk state blob the browser posts back on every step and have `walk.py` consult that blob before sending. Nothing is simulated (the records were on the wire and the TTL arithmetic is real), invariant 1 holds because the server still keeps nothing, and invariant 2 holds because deciding "this one is cached" stays in `walk.py`. Amend the rejected list when it lands: what was rejected was a cache that made the tool quietly faster, not a cache that is the lesson. **For the expiry half, lean on the real TTL spread rather than a clock you control**: on `www.ohio.edu` the referrals live 172800s and the final Fastly answer lives 60s, so a minute after client two, client three has to re-ask only the last hop and the delegations are still warm. That is the whole caching lesson, measured, without simulating time. Needs a second client box in the left column, a `cached` arrow kind that draws without a server on the far end, per client runs in `steps.js`, and a control to add the client | none |
 
 ## Notes
 
@@ -130,6 +130,16 @@ Sorted by tier, S to L, then by ID.
   at 16 pixels across every one of them has to be duck. Run it when the ducky
   changes. Pillow is needed only for that, so it is deliberately not in
   `requirements.txt` and the output is committed.
+- **The cache is carried, not kept.** It rides in the walk state the browser
+  posts back, which is what let a resolver cache exist without breaking the rule
+  against a server side one, and without the server holding session state.
+  `_sane_cache` in `main.py` rebuilds it entry by entry rather than trusting it,
+  since a delegation entry is a list of addresses the tool would then go and
+  query.
+- **The TTL spread does the teaching, so do not flatten it.** On
+  `www.ohio.edu` the delegations live 172800s and the Fastly answer 60s. That
+  gap is why a second client pays nothing, a third client a minute later pays
+  for only the bottom of the tree, and neither needed a clock we control.
 - **`prefer` is advisory, and that is the point.** The browser may name which of
   the servers a referral published it wants asked; it may not invent one.
   `walk._pick` ignores anything that was not on offer or has already been tried,

@@ -24,6 +24,10 @@ class StartRequest(BaseModel):
     tcp: bool = False
     bufsize: int = 4096
     resolver: Optional[str] = None
+    # What the resolver already holds, carried by the browser. Untrusted:
+    # guard and main revalidate it before anything is answered from it.
+    cache: Optional[Dict[str, Any]] = None
+    client: int = 1
 
 
 class StepRequest(BaseModel):

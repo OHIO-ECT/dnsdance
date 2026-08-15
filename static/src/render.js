@@ -30,9 +30,13 @@
   var ROW_Y = 126, COL_X = 246, PAD = 24;
   var LEFT_X = 0, RIGHT_X = 560;
 
-  /* Pinned, see the note above. */
+  /* Pinned, see the note above. The cache sits behind the resolver, away from
+     the network, because it is the one thing the resolver consults without
+     sending anything. A second client stacks under the first. */
   var RESOLVER_Y = PAD + ROW_Y * 0.8;
   var CLIENT_Y = PAD + ROW_Y * 2.0;
+  var CLIENT_GAP = NODE_H + 44;
+  var CACHE_X = -(NODE_W + 70);
 
   var SVGNS = 'http://www.w3.org/2000/svg';
 
@@ -354,6 +358,12 @@
 
   function posOf(graph, node) {
     if (node.key === graph.CLIENT) { return { x: LEFT_X, y: CLIENT_Y }; }
+    if (node.key === graph.CLIENT2) {
+      return { x: LEFT_X, y: CLIENT_Y + CLIENT_GAP };
+    }
+    if (node.key === graph.CACHE) {
+      return { x: CACHE_X, y: RESOLVER_Y };
+    }
     if (node.key === graph.RESOLVER) { return { x: LEFT_X, y: RESOLVER_Y }; }
     if (node.row === null || node.row === undefined) { return null; }
     return { x: RIGHT_X + node.col * COL_X, y: PAD + node.row * ROW_Y };
@@ -602,11 +612,23 @@
     return g;
   }
 
+  function cacheGlyph() {
+    var g = el('g', { transform: 'translate(11,20)' });
+    var i;
+    for (i = 0; i < 3; i++) {
+      g.appendChild(el('rect', {
+        x: 0, y: i * 11, width: 24, height: 8, rx: 2, 'class': 'dd-glyph'
+      }));
+    }
+    return g;
+  }
+
   var ROLE_TITLE = {
     root: 'Root Name Server',
     tld: 'TLD Name Server',
     auth: 'Authoritative Name Server',
     resolver: 'Acting As Your Resolver',
+    cache: 'This Resolver\'s Memory',
     client: 'You',
     host: 'The Host You Wanted'
   };
@@ -619,7 +641,8 @@
     g.appendChild(el('rect', {
       x: 0, y: 0, width: NODE_W, height: NODE_H, rx: 6, 'class': 'dd-node-box'
     }));
-    g.appendChild(node.role === 'client' ? pcGlyph() : towerGlyph());
+    g.appendChild(node.role === 'client' ? pcGlyph()
+      : (node.role === 'cache' ? cacheGlyph() : towerGlyph()));
     g.appendChild(text(46, 24, 'dd-node-role',
       node.title || ROLE_TITLE[node.role] || ''));
     g.appendChild(text(46, 42, 'dd-node-name', truncate(node.name, 24)));

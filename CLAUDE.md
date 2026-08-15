@@ -110,7 +110,15 @@ an obvious crash.
    recursive resolver returns the alias and the target's record together.
    Treating that as an unfinished CNAME sends the walk back to the root for a
    name that was already resolved.
-8. **Failure stays specific.** REFUSED from a lame server and a timeout from a
+8. **The resolver's cache travels in the walk state, never on the server.**
+   `main.py` rebuilds it entry by entry with `_sane_cache` rather than trusting
+   what arrives, because a browser could otherwise hand the tool an address to
+   go and query. A dropped entry costs one extra real query and nothing else.
+9. **A cache hit is an answer.** It routes through `_advance` like any other, so
+   a hit on a nameserver address in the middle of a glue detour resumes the
+   suspended question instead of ending the walk. Marking it done directly was
+   tried and quietly truncated the walk.
+10. **Failure stays specific.** REFUSED from a lame server and a timeout from a
    dead one must not collapse into one state. On failover, report the last real
    failure rather than the last attempt.
 
@@ -169,8 +177,12 @@ Acceptance cases worth keeping working:
 
 ## 7. Rejected, do not reintroduce
 
-- **A server side cache.** It would make the tool faster and the lesson worse.
-  The cold path is the point; the right hand pane is where warmth is discussed.
+- **A cache that lives on the server.** Still rejected, and note the wording:
+  what was rejected was a cache making the tool quietly faster. There is now a
+  resolver cache, because caching is the lesson, and it lives in the walk state
+  the browser posts back rather than in the process. The records in it came off
+  the wire and their TTLs are real, so answering from it is caching and not
+  simulation, and the server goes on holding nothing between requests.
 - **Simulated worlds, faults, scoring, verdicts, share codes.** That is DigSite.
 - **Zone file or `named.conf` parsing.** Different tool.
 - **Wire level packet layout.** That is Bytewise.

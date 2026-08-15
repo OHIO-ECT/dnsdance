@@ -39,6 +39,9 @@
     /* Which of the nameservers a referral named the instructor wants asked
        next. Advisory only: walk.py ignores one that was not offered. */
     this.prefer = null;
+    /* How many people have asked this resolver. Each one is a session in the
+       diagram, and every session after the first is the caching lesson. */
+    this.clients = 1;
   };
 
   /* The cursor counts arrows, not round trips, so the number in the counter is
@@ -56,7 +59,7 @@
   };
 
   Run.prototype.info = function () {
-    return NS.model.cursorInfo(this.mode(), this.cursor);
+    return NS.model.cursorInfo(this, this.cursor);
   };
 
   /* The hop the cursor is sitting on, whether it has answered yet or not. */
@@ -65,6 +68,24 @@
     if (info.i === undefined) { return null; }
     if (info.i < this.hops.length) { return this.hops[info.i]; }
     return this.pending || null;
+  };
+
+  /* Only packets count. A cache hit is the absence of a query, which is the
+     whole thing the second client is there to show. */
+  Run.prototype.queries = function () {
+    var n = 0;
+    for (var i = 0; i < this.hops.length; i++) {
+      if (this.hops[i].kind !== 'cached') { n += 1; }
+    }
+    return n;
+  };
+
+  Run.prototype.cacheHits = function () {
+    var n = 0;
+    for (var i = 0; i < this.hops.length; i++) {
+      if (this.hops[i].kind === 'cached') { n += 1; }
+    }
+    return n;
   };
 
   Run.prototype.elapsed = function () {
@@ -202,6 +223,30 @@
     return ask(target);
   }
 
+  /* A second person asks the same resolver the same question. The resolver's
+     cache travels with the state, so whether they get an answer for free is
+     decided by the real TTLs rather than by us. */
+  function addClient(query) {
+    if (run.busy || !run.plan || !run.done) { return Promise.resolve(); }
+    var q = query || run.query;
+    var cache = run.state ? run.state.cache : null;
+    run.clients += 1;
+    run.busy = true;
+    run.error = null;
+    emit();
+    return NS.net.start({
+      qname: q.qname, qtype: q.qtype, mode: q.mode, family: q.family,
+      dnssec: q.dnssec, resolver: q.resolver,
+      cache: cache, client: run.clients
+    }).then(function (data) {
+      run.state = data.state;
+      run.done = false;
+      run.busy = false;
+      run.pending = null;
+      emit();
+    }, fail);
+  }
+
   function back() {
     if (run.busy || run.cursor <= 0) { return; }
     run.cursor -= 1;
@@ -265,7 +310,17 @@
     run.before = run.before.slice(0, i);
     run.pending = null;
     run.done = false;
-    run.cursor = NS.model.askStep(run.mode(), i) - 1;
+    /* Rewind to just before this hop's question. The arrow numbers are read
+       off the graph, so ask it rather than recomputing them. */
+    var edges = NS.model.build(run).edges;
+    var back = 0;
+    for (var e = 0; e < edges.length; e++) {
+      if (edges[e].hop === i && edges[e].phase === 'ask') {
+        back = edges[e].step - 1;
+        break;
+      }
+    }
+    run.cursor = back;
     return next();
   }
 
@@ -279,6 +334,7 @@
     play: play,
     stop: stop,
     setPrefer: function (ip) { run.prefer = ip; emit(); },
+    addClient: addClient,
     reask: reask,
     canReask: canReask
   };

@@ -52,52 +52,61 @@
     return 'Authoritative for ' + short;
   }
 
-  /* Arrow numbering, in one place because four files ask about it.
+  /* Arrow numbering is read off the edges rather than computed.
 
-     One press of Next reveals one arrow, so the cursor counts arrows and the
-     number on screen is the number in the counter. Iterative mode opens with
-     arrow 1, you asking dnsdance, which costs no packet; the DNS starts at
-     arrow 2. Recursive mode has no such opening, because there the question to
-     the resolver IS the DNS query, so its two arrows are the exchange itself. */
-  function askStep(mode, i) {
-    return mode === 'recursive' ? 2 * i + 1 : 2 * i + 2;
-  }
-  function replyStep(mode, i) {
-    return mode === 'recursive' ? 2 * i + 2 : 2 * i + 3;
-  }
+     It used to be a formula, which worked while there was exactly one client.
+     A second client asking the same resolver adds a whole session of arrows in
+     the middle, and no formula survives that. Building the graph and reading
+     the numbers back off it means there is one description of what an arrow is,
+     and everything else asks it. */
+  var CLIENT2 = '__client2';
+  var CACHE = '__cache';
 
-  /* The highest arrow that can be shown from what has already been fetched. */
-  function maxArrow(run) {
-    var mode = run.plan ? run.plan.mode : 'iterative';
-    var k = run.hops.length;
-    if (mode === 'recursive') {
-      if (run.done) { return 2; }
-      return (run.pending || k) ? 1 : 0;
+  var memo = { key: null, graph: null };
+
+  function graphOf(run) {
+    var key = [
+      run.hops.length, run.done ? 1 : 0, run.pending ? 1 : 0,
+      run.plan ? run.plan.mode : '', run.clients || 1
+    ].join('|');
+    if (memo.key !== key || !memo.graph) {
+      memo.key = key;
+      memo.graph = build(run);
     }
-    return (run.pending || run.done) ? k * 2 + 2 : k * 2 + 1;
+    return memo.graph;
+  }
+
+  function maxArrow(run) {
+    if (!run.plan) { return 0; }
+    return graphOf(run).maxStep;
   }
 
   /* Which hop, and which half of it, a cursor position is sitting on. */
-  function cursorInfo(mode, cursor) {
+  function cursorInfo(run, cursor) {
     if (cursor <= 0) { return { phase: 'start' }; }
-    if (mode === 'recursive') {
-      return { i: 0, phase: cursor === 1 ? 'ask' : 'reply' };
+    var edges = graphOf(run).edges;
+    for (var i = 0; i < edges.length; i++) {
+      if (edges[i].step === cursor) {
+        return {
+          i: edges[i].hop, phase: edges[i].phase,
+          client: edges[i].client || 1
+        };
+      }
     }
-    if (cursor === 1) { return { phase: 'opening' }; }
-    return {
-      i: Math.floor((cursor - 2) / 2),
-      phase: cursor % 2 === 0 ? 'ask' : 'reply'
-    };
+    return { phase: 'start' };
   }
 
   /* How many hops have had their answer revealed. The learned pane counts in
-     hops, not arrows, so it needs this rather than the raw cursor. */
+     hops, not arrows. */
   function revealedHops(run) {
-    var mode = run.plan ? run.plan.mode : 'iterative';
-    var c = run.cursor;
-    var n = mode === 'recursive'
-      ? (c >= 2 ? 1 : 0)
-      : Math.max(0, Math.floor((c - 1) / 2));
+    var edges = graphOf(run).edges;
+    var n = 0;
+    for (var i = 0; i < edges.length; i++) {
+      if (edges[i].step <= run.cursor && edges[i].phase === 'reply'
+          && edges[i].hop !== undefined) {
+        n = Math.max(n, edges[i].hop + 1);
+      }
+    }
     return Math.min(n, run.hops.length);
   }
 
@@ -173,106 +182,127 @@
       return v;
     }
 
-    /* In recursive mode the server we asked IS the resolver box, so there is no
-       hierarchy to draw. The two arrows between you and it are the whole
-       exchange, which is the entire point of running the mode. */
-    if (mode === 'recursive') {
-      edges.push({
-        from: CLIENT, to: RESOLVER, n: 1, kind: 'query', step: 1,
-        visit: visitOf(CLIENT, RESOLVER), label: 'one question',
-        tip: 'Arrow 1: you ask one question, and it goes straight to a '
-          + 'recursive resolver.\nEverything the iterative walk shows on screen '
-          + 'happens after this, out of your sight.'
-      });
-      if (hops.length && run.done) {
-        edges.push({
-          from: RESOLVER, to: CLIENT, n: 2, kind: hops[0].kind, step: 2,
-          visit: visitOf(RESOLVER, CLIENT), label: 'the answer',
-          tip: replyTip(2, hops[0])
-        });
-      }
-      return {
-        nodes: nodes, order: order, edges: edges, rows: rows,
-        mode: mode, hops: hops, CLIENT: CLIENT, RESOLVER: RESOLVER
-      };
-    }
-
-    edges.push({
-      from: CLIENT, to: RESOLVER, n: 1, kind: 'query', step: 1,
-      visit: visitOf(CLIENT, RESOLVER), label: '',
-      tip: 'Arrow 1: you ask one question.\nNo DNS has happened yet. '
-        + 'Everything after this is the resolver working on your behalf.'
-    });
-
-    /* A question can be drawn before its answer exists, so a pending question
-       joins the list as an entry with no reply. That is what lets one press of
-       Next put the packet in the air and the next press land it. */
+    /* One session per client. Each opens with that client asking the resolver
+       and closes with the resolver answering it; what happens in between is the
+       resolver's business, and for a second client it is usually nothing at
+       all. */
     var entries = hops.slice();
     if (run.pending) { entries.push(run.pending); }
 
+    var sessions = [];
     for (i = 0; i < entries.length; i++) {
-      hop = entries[i];
-      var key = hop.zone + '|' + hop.server.ip;
-      var node = add(key, {
-        key: key,
-        role: roleOf(hop.zone),
-        zone: hop.zone,
-        row: rows.of(hop.zone),
-        col: 0,
-        chain: hop.chain || 0,
-        /* Name the zone on the box. One machine can be authoritative for more
-           than one zone and really does show up twice: ns4.oar.net answers for
-           oar.net and again for ohio.edu. Two identical looking boxes read as a
-           bug unless each says what it is speaking for. */
-        title: roleTitle(hop.zone),
-        name: (hop.server.name || hop.server.ip).replace(/\.$/, ''),
-        sub: hop.server.ip,
-        step: askStep(mode, i),
-        sub_walk: !!hop.sub
-      });
-      node.lastStep = replyStep(mode, i);
+      var c = entries[i].client || 1;
+      if (!sessions.length || sessions[sessions.length - 1].client !== c) {
+        sessions.push({ client: c, items: [] });
+      }
+      sessions[sessions.length - 1].items.push({ hop: entries[i], index: i });
+    }
+    if (!sessions.length) { sessions.push({ client: 1, items: [] }); }
 
-      var visit = visitOf(RESOLVER, key);
-      var an = askStep(mode, i);
+    var n = 0;
+    var si, k, ckey;
+
+    for (si = 0; si < sessions.length; si++) {
+      var ses = sessions[si];
+      ckey = ses.client === 1 ? CLIENT : CLIENT2;
+      if (ses.client !== 1) {
+        add(ckey, {
+          key: ckey, role: 'client', row: null, col: 0, chain: 0,
+          seat: ses.client,
+          title: 'A Second Person', name: 'another browser',
+          sub: 'same resolver', step: n + 1
+        });
+      }
+
+      n += 1;
       edges.push({
-        from: RESOLVER, to: key, n: an, kind: 'query', step: an,
-        visit: visit, label: '', hop: i, tip: askTip(an, hop)
+        from: ckey, to: RESOLVER, n: n, step: n, kind: 'query',
+        phase: 'open', client: ses.client,
+        visit: visitOf(ckey, RESOLVER),
+        label: ses.client === 1 ? '' : 'the same question',
+        tip: 'Arrow ' + n + ': '
+          + (ses.client === 1 ? 'you ask one question.' : 'a second person asks '
+             + 'the same resolver the same question.')
+          + '\n' + (mode === 'recursive'
+            ? 'It goes straight to a recursive resolver, and everything the '
+              + 'iterative walk shows happens after this, out of sight.'
+            : 'No DNS has happened yet.')
       });
-      /* No reply arrow until the reply exists. */
-      if (hop.kind) {
-        var rn = replyStep(mode, i);
+
+      for (k = 0; k < ses.items.length; k++) {
+        hop = ses.items[k].hop;
+        var hi = ses.items[k].index;
+
+        /* Recursive mode has no hierarchy: the box we asked is the resolver
+           itself, so the exchange is the opening and closing arrows. */
+        if (mode === 'recursive') { continue; }
+
+        var key, node;
+        if (hop.kind === 'cached') {
+          /* The resolver asking its own memory. Drawn, because a hit that is
+             invisible teaches nothing. */
+          key = CACHE;
+          node = add(key, {
+            key: key, role: 'cache', row: null, col: 0, chain: 0,
+            title: 'This Resolver\'s Memory',
+            name: 'cache', sub: 'what it already knows', step: n + 1
+          });
+        } else {
+          key = hop.zone + '|' + hop.server.ip;
+          node = add(key, {
+            key: key, role: roleOf(hop.zone), zone: hop.zone,
+            row: rows.of(hop.zone), col: 0, chain: hop.chain || 0,
+            title: roleTitle(hop.zone),
+            name: (hop.server.name || hop.server.ip).replace(/\.$/, ''),
+            sub: hop.server.ip, step: n + 1, sub_walk: !!hop.sub
+          });
+        }
+
+        var visit = visitOf(RESOLVER, key);
+        n += 1;
         edges.push({
-          from: key, to: RESOLVER, n: rn, kind: hop.kind, step: rn,
-          visit: visit, label: edgeLabel(hop), hop: i, tip: replyTip(rn, hop)
+          from: RESOLVER, to: key, n: n, step: n, kind: 'query', phase: 'ask',
+          visit: visit, label: '', hop: hi, client: ses.client,
+          tip: askTip(n, hop)
+        });
+        node.step = Math.min(node.step, n);
+
+        if (hop.kind) {
+          n += 1;
+          edges.push({
+            from: key, to: RESOLVER, n: n, step: n, kind: hop.kind,
+            phase: 'reply', visit: visit, label: edgeLabel(hop), hop: hi,
+            client: ses.client, tip: replyTip(n, hop)
+          });
+          node.lastStep = n;
+        }
+      }
+
+      var finished = (si < sessions.length - 1) || run.done;
+      if (finished && ses.items.length) {
+        var last = ses.items[ses.items.length - 1];
+        n += 1;
+        edges.push({
+          from: RESOLVER, to: ckey, n: n, step: n,
+          kind: last.hop.kind === 'answer' || last.hop.kind === 'cached'
+            ? 'answer' : last.hop.kind,
+          phase: 'close', hop: last.index, client: ses.client,
+          visit: visitOf(RESOLVER, ckey),
+          label: last.hop.kind === 'cached' ? 'from cache' : 'the answer',
+          tip: closeTip(n, ses, last.hop)
         });
       }
     }
 
-    var last = hops.length ? hops[hops.length - 1] : null;
-    if (run.done && last) {
-      var fn = hops.length * 2 + 2;
-      edges.push({
-        from: RESOLVER, to: CLIENT, n: fn,
-        kind: last.kind === 'answer' ? 'answer' : last.kind,
-        step: fn,
-        visit: visitOf(RESOLVER, CLIENT),
-        label: 'the answer',
-        tip: 'Arrow ' + fn + ': the finished answer comes back to you.\n'
-          + 'You asked once and were answered once. The ' + hops.length
-          + ' quer' + (hops.length === 1 ? 'y' : 'ies') + ' in between are what '
-          + 'that cost.'
-      });
-    }
-
-    /* Rows only mean anything for hierarchy nodes. Give every node that has one
-       a stable place and let the camera worry about the rest. */
     return {
       nodes: nodes, order: order, edges: edges, rows: rows,
-      mode: mode, hops: hops, CLIENT: CLIENT, RESOLVER: RESOLVER
+      mode: mode, hops: hops, sessions: sessions, maxStep: n,
+      CLIENT: CLIENT, CLIENT2: CLIENT2, CACHE: CACHE, RESOLVER: RESOLVER
     };
   }
 
   var EDGE_LABEL = {
+    cached: 'from memory',
     answer: 'answer',
     referral: 'referral',
     cname: 'alias',
@@ -341,6 +371,21 @@
     return lines.join('\n');
   }
 
+  function closeTip(n, ses, hop) {
+    if (hop.kind === 'cached') {
+      return 'Arrow ' + n + ': answered without asking anyone.\n'
+        + 'The resolver already held this, so nothing left the building. '
+        + (hop.ttl_left !== undefined
+          ? 'It is good for another ' + hop.ttl_left + ' seconds.' : '');
+    }
+    var real = 0;
+    for (var i = 0; i < ses.items.length; i++) {
+      if (ses.items[i].hop.kind !== 'cached') { real += 1; }
+    }
+    return 'Arrow ' + n + ': the finished answer goes back.\n'
+      + 'That cost ' + real + ' real quer' + (real === 1 ? 'y' : 'ies') + '.';
+  }
+
   function edgeLabel(hop) {
     var base = EDGE_LABEL[hop.kind] || hop.kind;
     if (hop.kind === 'referral' && !hasGlue(hop)) { base = 'referral, no glue'; }
@@ -368,8 +413,6 @@
 
   NS.model = {
     build: build,
-    askStep: askStep,
-    replyStep: replyStep,
     maxArrow: maxArrow,
     cursorInfo: cursorInfo,
     revealedHops: revealedHops,
@@ -380,6 +423,8 @@
     shortZone: shortZone,
     hasGlue: hasGlue,
     CLIENT: CLIENT,
+    CLIENT2: CLIENT2,
+    CACHE: CACHE,
     RESOLVER: RESOLVER
   };
 })(window.DnsDance = window.DnsDance || {});

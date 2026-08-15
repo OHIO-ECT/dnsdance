@@ -85,9 +85,20 @@
 
   /* The closing line. Worth spelling out, because the number of hops is the
      thing students are meant to walk away remembering. */
-  function summary(r) {
-    var hops = r.hops.length;
+  function summary(r, client) {
+    var hops = r.queries();
     var mode = r.plan.mode;
+    if (client > 1) {
+      var real = 0, i2;
+      for (i2 = 0; i2 < r.hops.length; i2++) {
+        if (r.hops[i2].client === client && r.hops[i2].kind !== 'cached') {
+          real += 1;
+        }
+      }
+      return 'Done. The second person needed ' + real + ' quer'
+        + (real === 1 ? 'y' : 'ies') + ' where the first needed more, because '
+        + 'the resolver had already been told and had not yet forgotten.';
+    }
     if (mode === 'recursive') {
       return 'Done. One question out, one answer back. The resolver did the '
         + 'whole walk on your behalf, and you saw none of it. Run the same '
@@ -126,8 +137,11 @@
     }
 
     if (r.plan) {
+      var hits = r.cacheHits();
       els.score.innerHTML =
-        '<span class="dd-score-item"><b>Queries</b> ' + r.hops.length + '</span>'
+        '<span class="dd-score-item"><b>Queries</b> ' + r.queries() + '</span>'
+        + (hits ? '<span class="dd-score-item"><b>From cache</b> ' + hits
+            + '</span>' : '')
         + '<span class="dd-score-item"><b>Network</b> ' + r.elapsed() + ' ms</span>'
         + '<span class="dd-score-item"><b>Bytes</b> ' + r.bytes() + '</span>';
     } else {
@@ -148,6 +162,8 @@
     els.back.disabled = r.busy || r.cursor <= 0;
     els.next.disabled = r.busy || !r.plan || r.atEnd();
     els.play.disabled = !r.plan || r.atEnd();
+    els.addClient.disabled = r.busy || !r.plan || !r.done
+      || r.plan.mode !== 'iterative';
     els.play.textContent = r.playing ? 'Pause' : 'Play';
     els.play.className = 'dd-sbtn' + (r.playing ? ' is-on' : '');
 
@@ -167,7 +183,11 @@
       return '<span class="dd-note-idle">Ready. Nothing has been asked yet. '
         + 'Press Next.</span>';
     }
-    if (info.phase === 'opening') {
+    if (info.phase === 'open') {
+      if (info.client > 1) {
+        return 'A second person asks the same resolver the same question. '
+          + 'Watch what it does, and what it does not do.';
+      }
       return 'You asked one question. Everything after this is the resolver '
         + 'working on your behalf.';
     }
@@ -175,12 +195,11 @@
     var hop = r.currentHop();
     var prefix = hop && hop.sub ? '<b>Detour.</b> ' : '';
 
+    if (info.phase === 'close') {
+      if (hop && hop.kind === 'cached') { return esc(hop.narration || ''); }
+      return esc(summary(r, info.client));
+    }
     if (info.phase === 'ask') {
-      /* Past the last hop with the walk finished, this is the answer going
-         home rather than another question. */
-      if (info.i >= r.hops.length && r.done && !r.pending) {
-        return esc(summary(r));
-      }
       var line = prefix + esc(NS.model.askNarration(hop));
       if (r.busy) {
         line += ' <span class="dd-note-idle">The packet is in the air.</span>';
@@ -280,6 +299,7 @@
       else if (act === 'back') { NS.steps.back(); }
       else if (act === 'first') { NS.steps.first(); }
       else if (act === 'reset') { NS.steps.run.reset(); refresh(); }
+      else if (act === 'add-client') { NS.steps.addClient(query()); }
       else if (act === 'play') { NS.steps.play(1400); }
       else if (act === 'reask') { NS.steps.reask(); }
       else if (act === 'zoom-in') { NS.render.zoomBy(1.25); }
@@ -353,7 +373,8 @@
       first: document.querySelector('[data-act="first"]'),
       back: document.querySelector('[data-act="back"]'),
       next: document.querySelector('[data-act="next"]'),
-      play: document.querySelector('[data-act="play"]')
+      play: document.querySelector('[data-act="play"]'),
+      addClient: document.querySelector('[data-act="add-client"]')
     };
 
     var hadQuery = readUrl();

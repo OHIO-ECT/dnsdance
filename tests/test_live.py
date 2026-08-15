@@ -14,7 +14,7 @@ from app import walk
 pytestmark = pytest.mark.asyncio
 
 
-async def run(qname, qtype="A", limit=14, **kw):
+async def run(qname, qtype="A", limit=16, **kw):
     state = walk.start(qname, qtype, **kw)
     hops = []
     while not state.get("done") and len(hops) < limit:
@@ -178,3 +178,45 @@ async def test_the_walk_works_from_any_of_the_root_servers():
         pick = state["servers"][i]
         hop, state = await walk.step(state, timeout=4.0, prefer=pick["ip"])
         assert hop["child"] == "edu.", "%s gave a different answer" % pick["name"]
+
+
+async def test_a_second_client_pays_nothing():
+    """The caching lesson, measured. One resolver, two people, same question."""
+    cache = walk.new_cache()
+    first, state = await run("www.ohio.edu", cache=cache)
+    assert len(first) > 4, "the first client walks the tree"
+    assert all(h["kind"] != "cached" for h in first), "nothing to hit yet"
+
+    warm = state["cache"]
+    second, state2 = await run("www.ohio.edu", cache=warm, client=2)
+    assert len(second) == 1, "the second client asks nobody"
+    assert second[0]["kind"] == "cached"
+    assert second[0]["bytes"] == 0 and second[0]["elapsed_ms"] == 0
+    assert state2["queries"] == 0, "no packet may leave for a cache hit"
+    assert second[0]["ttl_left"] > 0
+
+
+async def test_an_expired_answer_still_leaves_the_delegations_warm():
+    """The sharper half. A root referral lives two days and the Fastly answer
+    sixty seconds, so the next client re-walks only the bottom of the tree."""
+    cache = walk.new_cache()
+    first, state = await run("www.ohio.edu", cache=cache)
+    warm = state["cache"]
+
+    for entry in list(warm["answers"].values()) + list(warm["cnames"].values()):
+        if entry["ttl"] < 3600:
+            entry["at"] -= 3600
+
+    later, _ = await run("www.ohio.edu", cache=warm, client=3)
+    real = [h for h in later if h["kind"] != "cached"]
+    assert len(real) < len(first), "the delegations must still be worth something"
+    assert real[0]["zone"] != ".", "a warm resolver does not start at the root"
+
+
+async def test_a_new_name_under_a_warm_delegation_skips_the_top():
+    cache = walk.new_cache()
+    _, state = await run("www.ohio.edu", cache=cache)
+    hops, _ = await run("ohio.edu", "NS", cache=state["cache"], client=2)
+    real = [h for h in hops if h["kind"] != "cached"]
+    assert real and real[0]["zone"] != ".", \
+        "edu is already known, so the root is not asked again"

@@ -24,6 +24,7 @@ file carries comments at all:
 """
 
 import ipaddress
+import time
 
 import dns.flags
 import dns.name
@@ -52,6 +53,129 @@ ROOT_HINTS = [
     ("l.root-servers.net.", "199.7.83.42", "2001:500:9f::42"),
     ("m.root-servers.net.", "202.12.27.33", "2001:dc3::35"),
 ]
+
+MAX_CACHE = 64
+
+
+def new_cache():
+    """What one resolver has learned and may answer from without asking again.
+
+    This lives in the walk state the browser posts back, not on the server. The
+    records in it are real, they came off the wire during an earlier walk, and
+    their TTLs are the real TTLs, so answering from it is caching rather than
+    simulation. Keeping it out of the process is what lets the server go on
+    holding no session state at all.
+    """
+    return {"answers": {}, "cnames": {}, "delegations": {}}
+
+
+def _live(entry, now):
+    return entry and (entry["at"] + entry["ttl"]) > now
+
+
+def _left(entry, now):
+    return max(0, int(round(entry["at"] + entry["ttl"] - now)))
+
+
+def cache_get(cache, qname, qtype, now, depth=0):
+    """A complete answer for this question, or nothing.
+
+    Follows a cached alias to a cached target, because that is the case the
+    lecture actually hits: www.ohio.edu is a CNAME, so a resolver holding both
+    the alias and the target's address can answer without asking anyone.
+    """
+    if not cache or depth > MAX_CNAME:
+        return None
+    hit = cache["answers"].get(qname + "|" + qtype)
+    if _live(hit, now):
+        return {"records": hit["records"], "ttl_left": _left(hit, now),
+                "via": []}
+    alias = cache["cnames"].get(qname)
+    if _live(alias, now):
+        deeper = cache_get(cache, alias["target"], qtype, now, depth + 1)
+        if deeper:
+            return {
+                "records": alias["records"] + deeper["records"],
+                "ttl_left": min(_left(alias, now), deeper["ttl_left"]),
+                "via": [alias["target"]] + deeper["via"],
+            }
+    return None
+
+
+def cache_start(cache, qname, family, now):
+    """The deepest delegation still alive that this name sits under.
+
+    This is the half of caching that survives when the answer does not. A root
+    referral lives two days and a Fastly answer sixty seconds, so a minute after
+    the first client the second one skips straight to the bottom of the tree
+    instead of starting again at the root.
+    """
+    if not cache:
+        return None
+    best = None
+    for zone in ancestry(qname):
+        entry = cache["delegations"].get(zone)
+        if not _live(entry, now):
+            continue
+        servers = [s for s in entry["servers"]
+                   if (":" in s["ip"]) == (family == 6)]
+        if servers:
+            best = {"zone": zone, "servers": servers,
+                    "ttl_left": _left(entry, now)}
+    return best
+
+
+def _keep(store, key, value):
+    """Bounded, so a long lecture cannot grow the state blob without limit."""
+    if key not in store and len(store) >= MAX_CACHE:
+        return
+    store[key] = value
+
+
+def _remember(state, info, now):
+    """Write down what this response taught, the way a resolver would."""
+    cache = state.get("cache")
+    if cache is None:
+        return
+    kind = info["kind"]
+
+    if kind == "referral":
+        addrs = _glue_for(info, state["family"])
+        if addrs and info["child"]:
+            ttl = 0
+            for r in info["authority"]:
+                if r["type"] == "NS":
+                    ttl = max(ttl, r["ttl"])
+            _keep(cache["delegations"], info["child"],
+                  {"servers": addrs, "at": now, "ttl": ttl or 3600})
+        return
+
+    if kind == "cname":
+        recs = [r for r in info["answer"] if r["type"] == "CNAME"]
+        if recs:
+            _keep(cache["cnames"], state["target"], {
+                "target": info["cname"], "records": recs,
+                "at": now, "ttl": min(r["ttl"] for r in recs)})
+        return
+
+    if kind == "answer":
+        want = state["qtype"]
+        recs = [r for r in info["answer"] if r["type"] in (want, "RRSIG")]
+        if not recs:
+            return
+        ttl = min(r["ttl"] for r in recs)
+        # An answer reached through an alias caches under the alias too, which
+        # is what lets the next client skip the whole chase.
+        owner = recs[0]["name"]
+        _keep(cache["answers"], owner + "|" + want,
+              {"records": recs, "at": now, "ttl": ttl})
+        aliases = [r for r in info["answer"] if r["type"] == "CNAME"]
+        for a in aliases:
+            _keep(cache["cnames"], a["name"], {
+                "target": a["data"], "records": [a],
+                "at": now, "ttl": a["ttl"]})
+        return
+
 
 MAX_HOPS = 24
 MAX_CNAME = 8
@@ -241,6 +365,17 @@ def _dnssec(msg):
 def narrate(info, ctx):
     """One plain sentence per step. This is what the instructor reads aloud."""
     kind = info["kind"]
+
+    if kind == "cached":
+        left = info.get("ttl_left", 0)
+        s = ("Answered from the resolver's own memory. No packet left the "
+             "building. ")
+        if info.get("via"):
+            s += ("It held the alias and the address it points at, so it did "
+                  "not have to chase either. ")
+        s += ("This answer is good for another " + _duration(left)
+              + ", and when that runs out the walk happens again.")
+        return s
     zone = ctx.get("zone") or "."
     zlabel = "the root" if zone == "." else zone.rstrip(".")
     target = ctx.get("target", "").rstrip(".")
@@ -310,6 +445,18 @@ def narrate(info, ctx):
     return "%s gave an answer with nothing useful in it." % zlabel
 
 
+def _duration(seconds):
+    """Seconds are the honest unit but nobody reads 172781 as two days."""
+    seconds = int(seconds)
+    if seconds < 120:
+        return "%d seconds" % seconds
+    if seconds < 7200:
+        return "%d minutes" % (seconds // 60)
+    if seconds < 172800:
+        return "%d hours" % (seconds // 3600)
+    return "%d days" % (seconds // 86400)
+
+
 def _pick(servers, tried, prefer=None):
     """Which nameserver to ask next.
 
@@ -345,12 +492,20 @@ def reverse_of(qname):
 
 
 def start(qname, qtype, mode="iterative", family=4, do=False, cd=False,
-          tcp=False, resolver=None, bufsize=4096):
+          tcp=False, resolver=None, bufsize=4096, cache=None, client=1):
     """Build the opening state. No packet is sent here."""
     qname = dns.name.from_text(qname).to_text()
+    now = time.time()
+    began = None
     if mode == "iterative":
         servers = root_servers(family)
         zone = "."
+        # A warm resolver does not start at the root. Beginning at the deepest
+        # delegation it still holds is the visible half of caching.
+        began = cache_start(cache, qname, family, now)
+        if began:
+            servers = began["servers"]
+            zone = began["zone"]
     else:
         servers = [{"name": resolver, "ip": resolver}]
         zone = "resolver"
@@ -360,6 +515,9 @@ def start(qname, qtype, mode="iterative", family=4, do=False, cd=False,
         "resolver": resolver,
         "target": qname, "zone": zone, "servers": servers, "tried": [],
         "pending": [], "chain": 0, "chain_next": 0,
+        "cache": cache if cache is not None else new_cache(),
+        "client": client,
+        "began": began,
         "hops": 0, "cnames": 0, "subs": 0, "queries": 0,
         "done": False, "error": None,
     }
@@ -378,6 +536,45 @@ async def step(state, timeout=2.0, prefer=None):
         state["done"] = True
         state["error"] = "gave up after %d hops" % MAX_HOPS
         return None, state
+
+    # Before anything goes on the wire, ask what this resolver already holds.
+    # A hit is the entire point of the second client: no packet, and the answer
+    # carries the seconds of life it has left rather than a fresh TTL.
+    now = time.time()
+    hit = cache_get(state.get("cache"), state["target"], state["qtype"], now)
+    if hit:
+        hop = {
+            "server": {"name": "cache", "ip": "cache"},
+            "qname": state["target"], "qtype": state["qtype"],
+            "zone": "cache", "chain": state["chain"], "sub": False, "rd": True,
+            "client": state.get("client", 1),
+            "kind": "cached", "rcode": "NOERROR",
+            "flags": {"qr": True, "aa": False, "rd": True, "ra": True,
+                      "ad": False, "cd": False, "tc": False},
+            "answer": hit["records"], "authority": [], "additional": [],
+            "ns": [], "glue": {}, "child": None, "cname": None,
+            "cname_chain": hit["via"], "via_cname": bool(hit["via"]),
+            "soa_zone": None,
+            "dnssec": {"ds": [], "rrsig": [], "nsec": [], "state": "unknown"},
+            "elapsed_ms": 0, "bytes": 0, "transport": "none",
+            "ttl_left": hit["ttl_left"],
+            "text": fmt.cache_text(state, hit),
+            "command": fmt.command({"name": "cache", "ip": "cache"}, state),
+            "narration": narrate({"kind": "cached", "ttl_left": hit["ttl_left"],
+                                  "via": hit["via"]}, {
+                "zone": state["zone"], "target": state["target"],
+                "mode": state["mode"], "sub": bool(state["pending"])}),
+        }
+        # A hit is an answer, so it advances the walk the same way one does. A
+        # hit on a nameserver address in the middle of a glue detour has to
+        # resume the suspended question, not end the walk.
+        extras = _advance(state, {
+            "kind": "answer", "answer": hit["records"], "cname": None,
+            "via_cname": bool(hit["via"]),
+        }, now)
+        if extras:
+            hop.update(extras)
+        return hop, state
 
     server = _pick(state["servers"], state["tried"], prefer)
     if server is None:
@@ -421,6 +618,7 @@ async def step(state, timeout=2.0, prefer=None):
                                   "target": state["target"],
                                   "mode": state["mode"], "sub": sub}),
             "detail": exc.detail,
+            "client": state.get("client", 1),
         })
         # Stay at this level and let the next step try a sibling.
         return hop, state
@@ -442,13 +640,28 @@ async def step(state, timeout=2.0, prefer=None):
         "narration": narrate(info, ctx),
     })
 
-    extras = _advance(state, info)
+    _remember(state, info, now)
+    extras = _advance(state, info, now)
     if extras:
         hop.update(extras)
+    hop["client"] = state.get("client", 1)
     return hop, state
 
 
-def _advance(state, info):
+def _restart(state, target, now):
+    """Point the walk at a new name, from the deepest delegation still held."""
+    state["target"] = target
+    began = cache_start(state.get("cache"), target, state["family"], now)
+    if began:
+        state["zone"] = began["zone"]
+        state["servers"] = began["servers"]
+    else:
+        state["zone"] = "."
+        state["servers"] = root_servers(state["family"])
+    state["tried"] = []
+
+
+def _advance(state, info, now=None):
     """Move the walk on, given what just came back.
 
     Returns anything the hop should carry that is only knowable once the next
@@ -489,16 +702,14 @@ def _advance(state, info):
         })
         state["chain_next"] += 1
         state["chain"] = state["chain_next"]
-        state["target"] = info["ns"][0]
         state["qtype"] = "AAAA" if state["family"] == 6 else "A"
-        state["zone"] = "."
-        state["servers"] = root_servers(state["family"])
-        state["tried"] = []
+        _restart(state, info["ns"][0], now)
         # The detour is a whole new chain of zones the renderer has not
         # allocated rows for yet, so hand them over with the hop that caused it.
         return {"opens_chain": {"index": state["chain"],
                                 "target": state["target"],
                                 "kind": "glue",
+                                "from_cache": state["zone"] != ".",
                                 "rows": ancestry(state["target"])}}
 
     if kind == "answer":
@@ -535,13 +746,11 @@ def _advance(state, info):
         state["cnames"] += 1
         state["chain_next"] += 1
         state["chain"] = state["chain_next"]
-        state["target"] = info["cname"]
-        state["zone"] = "."
-        state["servers"] = root_servers(state["family"])
-        state["tried"] = []
+        _restart(state, info["cname"], now)
         return {"opens_chain": {"index": state["chain"],
                                 "target": state["target"],
                                 "kind": "cname",
+                                "from_cache": state["zone"] != ".",
                                 "rows": ancestry(state["target"])}}
 
     if kind in ("nxdomain", "nodata"):

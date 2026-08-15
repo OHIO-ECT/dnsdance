@@ -8,6 +8,7 @@ correctly with any number.
 
 import logging
 import os
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -117,6 +118,8 @@ def _open(req, client):
         qname, qtype, mode=mode, family=family, do=req.dnssec, cd=req.cd,
         tcp=req.tcp, resolver=resolver,
         bufsize=max(0, min(int(req.bufsize or 4096), 4096)),
+        cache=_sane_cache(getattr(req, "cache", None)),
+        client=max(1, min(int(getattr(req, "client", 1) or 1), 16)),
     )
     plan = {"rows": walk.ancestry(qname), "qname": qname, "qtype": qtype,
             "mode": mode}
@@ -213,6 +216,57 @@ async def command(req: models.CommandRequest, request: Request):
     return await cmd.run(req.line, family=req.family, request=request)
 
 
+def _sane_cache(cache):
+    """The resolver's memory arrives from the browser, so rebuild it rather
+    than trusting it. Anything malformed is simply dropped: a cache that has
+    lost an entry only means one more real query."""
+    if not isinstance(cache, dict):
+        return None
+    out = walk.new_cache()
+    for section in ("answers", "cnames", "delegations"):
+        src = cache.get(section)
+        if not isinstance(src, dict):
+            continue
+        for key, entry in list(src.items())[:walk.MAX_CACHE]:
+            if not isinstance(entry, dict) or not isinstance(key, str):
+                continue
+            try:
+                at = float(entry["at"])
+                ttl = float(entry["ttl"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if ttl < 0 or ttl > 604800 or at <= 0 or at > time.time() + 60:
+                continue
+            if section == "delegations":
+                servers = entry.get("servers")
+                if not isinstance(servers, list) or not servers:
+                    continue
+                clean = []
+                for s in servers[:16]:
+                    if not isinstance(s, dict) or "ip" not in s:
+                        continue
+                    try:
+                        guard.check_target(s["ip"])
+                    except guard.Denied:
+                        continue
+                    clean.append({"name": str(s.get("name", ""))[:253],
+                                  "ip": s["ip"]})
+                if clean:
+                    out["delegations"][key] = {
+                        "servers": clean, "at": at, "ttl": ttl}
+            else:
+                records = entry.get("records")
+                if not isinstance(records, list) or not records:
+                    continue
+                item = {"records": records[:32], "at": at, "ttl": ttl}
+                if section == "cnames":
+                    if not isinstance(entry.get("target"), str):
+                        continue
+                    item["target"] = entry["target"][:253]
+                out[section][key] = item
+    return out
+
+
 def _sanitize(state):
     """The state came from the browser, so trust nothing structural in it."""
     if not isinstance(state, dict):
@@ -234,6 +288,7 @@ def _sanitize(state):
         if not isinstance(v, int) or v < 0 or v > cap:
             raise guard.Denied(400, "Bad walk state.")
     state["bufsize"] = max(0, min(int(state.get("bufsize") or 4096), 4096))
+    state["cache"] = _sane_cache(state.get("cache")) or walk.new_cache()
     return state
 
 

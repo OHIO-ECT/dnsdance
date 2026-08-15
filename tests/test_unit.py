@@ -458,3 +458,71 @@ def test_pick_ignores_a_preference_not_on_offer():
 
 def test_pick_ignores_a_preference_already_tried():
     assert walk._pick(SET, ["192.0.2.3"], "192.0.2.3")["ip"] == "192.0.2.1"
+
+
+# ---- the resolver's cache ----------------------------------------------
+
+
+def _entry(records, ttl, age=0):
+    return {"records": records, "at": time.time() - age, "ttl": ttl}
+
+
+def test_cache_hit_and_expiry():
+    c = walk.new_cache()
+    now = time.time()
+    c["answers"]["a.example.|A"] = _entry(
+        [{"name": "a.example.", "ttl": 60, "class": "IN", "type": "A",
+          "data": "192.0.2.1"}], 60)
+    hit = walk.cache_get(c, "a.example.", "A", now)
+    assert hit and hit["ttl_left"] <= 60
+    assert walk.cache_get(c, "a.example.", "A", now + 61) is None, \
+        "an entry past its TTL is not a hit"
+
+
+def test_cache_follows_an_alias_to_a_cached_target():
+    """The case the lecture actually hits: www.ohio.edu is a CNAME, so a
+    resolver holding both the alias and the target can answer neither."""
+    c = walk.new_cache()
+    now = time.time()
+    c["cnames"]["www.example.'"[:-1]] = None
+    c["cnames"]["www.example."] = {
+        "target": "cdn.example.", "at": now, "ttl": 300,
+        "records": [{"name": "www.example.", "ttl": 300, "class": "IN",
+                     "type": "CNAME", "data": "cdn.example."}]}
+    c["answers"]["cdn.example.|A"] = _entry(
+        [{"name": "cdn.example.", "ttl": 60, "class": "IN", "type": "A",
+          "data": "192.0.2.9"}], 60)
+    hit = walk.cache_get(c, "www.example.", "A", now)
+    assert hit is not None
+    assert hit["via"] == ["cdn.example."]
+    assert len(hit["records"]) == 2, "the alias and the address both come back"
+    assert hit["ttl_left"] <= 60, "the shortest life in the chain governs"
+
+
+def test_cache_start_finds_the_deepest_live_delegation():
+    """The half of caching that survives when the answer does not."""
+    c = walk.new_cache()
+    now = time.time()
+    c["delegations"]["edu."] = {
+        "servers": [{"name": "a.", "ip": "192.0.2.1"}], "at": now, "ttl": 172800}
+    c["delegations"]["ohio.edu."] = {
+        "servers": [{"name": "b.", "ip": "192.0.2.2"}], "at": now, "ttl": 172800}
+    best = walk.cache_start(c, "www.ohio.edu.", 4, now)
+    assert best["zone"] == "ohio.edu.", "deepest wins, not first"
+    assert walk.cache_start(c, "www.ohio.edu.", 4, now + 172801) is None
+
+
+def test_cache_start_respects_the_address_family():
+    c = walk.new_cache()
+    now = time.time()
+    c["delegations"]["edu."] = {
+        "servers": [{"name": "a.", "ip": "192.0.2.1"}], "at": now, "ttl": 900}
+    assert walk.cache_start(c, "x.edu.", 4, now) is not None
+    assert walk.cache_start(c, "x.edu.", 6, now) is None
+
+
+def test_cache_is_bounded():
+    c = walk.new_cache()
+    for i in range(walk.MAX_CACHE + 20):
+        walk._keep(c["answers"], "n%d." % i, _entry([], 60))
+    assert len(c["answers"]) == walk.MAX_CACHE

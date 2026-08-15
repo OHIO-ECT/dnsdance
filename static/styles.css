@@ -365,6 +365,8 @@ html.dd-term-min .dd-tree { padding-bottom: 12px; }
 .dd-node.role-resolver { color: var(--dd-role-res); }
 .dd-node.role-client { color: var(--dd-role-client); }
 .dd-node.role-host { color: var(--dd-role-host); }
+.dd-node.role-cache { color: var(--dd-cache); }
+.dd-node.role-cache .dd-node-box { fill: var(--dd-bg-alt); stroke-dasharray: 6 3; }
 .dd-node.role-client .dd-node-box,
 .dd-node.role-resolver .dd-node-box { fill: var(--dd-sel); }
 

@@ -168,3 +168,30 @@ def failure_text(server, state, exc, timeout):
         "",
         ";; no servers could be reached",
     ])
+
+
+def cache_text(state, hit):
+    """What dig prints when your resolver answers from cache: an ordinary
+    answer with a query time of nothing, and a TTL already counting down."""
+    lines = [
+        "; <<>> DiG %s <<>> %s" % (DIG_VERSION,
+                                   state["target"].rstrip(".") + " "
+                                   + state["qtype"]),
+        ";; global options: +cmd",
+        ";; Got answer:",
+        ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 0",
+        ";; flags: qr rd ra; QUERY: 1, ANSWER: %d, AUTHORITY: 0, ADDITIONAL: 0"
+        % len(hit["records"]),
+        "",
+        ";; ANSWER SECTION:",
+    ]
+    for r in hit["records"]:
+        lines.append("%s%d\t%s\t%s\t%s" % (
+            _pad(r["name"]), r["ttl"], r["class"], r["type"], r["data"]))
+    lines += [
+        "",
+        ";; Query time: 0 msec",
+        ";; SERVER: the resolver's cache (no packet sent)",
+        ";; (%d seconds of this answer's life remain)" % hit["ttl_left"],
+    ]
+    return "\n".join(lines)
