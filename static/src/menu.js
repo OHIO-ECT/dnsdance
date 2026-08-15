@@ -67,6 +67,8 @@
 
     out.push(section('Lecture'));
     out.push(item('presets', 'Examples', 'Walks that reliably show one thing'));
+    out.push(item('validate', 'Check the signatures',
+      'Walk the chain of trust from the root anchor and verify every link'));
     out.push(item('compare', 'Compare the resolvers',
       'Ask every resolver the same question at once'));
     out.push(item('export', 'Save the diagram as a PNG'));
@@ -264,6 +266,53 @@
     });
   }
 
+  var VERDICT = {
+    secure: 'Every link checks out. This answer is authentic, and you know '
+      + 'that because the signatures were verified here rather than taken on '
+      + 'trust from a resolver.',
+    insecure: 'The chain stops short, and that is not a failure. An unsigned '
+      + 'zone cannot be verified, and the parent said so with a signature, so '
+      + 'the absence is itself proven.',
+    bogus: 'A signature did not check out. A validating resolver would refuse '
+      + 'to hand this answer over at all, and would return SERVFAIL instead.'
+  };
+
+  /* The one thing in the tool that is believed rather than looked up is the
+     root anchor, which is exactly the point worth making out loud. */
+  function validateModal() {
+    var q = NS.ui.query();
+    if (!q.qname) { return; }
+    showModal('<h2>Check the signatures</h2>'
+      + '<p class="dd-muted">Walking the chain of trust for <b>' + esc(q.qname)
+      + ' ' + esc(q.qtype) + '</b>, from the root anchor down.</p>'
+      + '<p class="dd-muted">Checking.</p>');
+    NS.net.validate({ qname: q.qname, qtype: q.qtype }).then(function (d) {
+      var out = ['<h2>Check the signatures</h2>',
+        '<p class="dd-muted">The chain of trust for <b>' + esc(d.qname) + ' '
+        + esc(d.qtype) + '</b>, checked here against the IANA root anchor.</p>',
+        '<table class="dd-cmp"><tr><th>Link</th><th>Verdict</th>'
+        + '<th>Why</th></tr>'];
+      for (var i = 0; i < d.links.length; i++) {
+        var l = d.links[i];
+        out.push('<tr><td><b>' + esc(l.zone === '.' ? '(root)' : l.zone)
+          + '</b></td><td class="'
+          + (l.state === 'secure' ? 'is-ok'
+             : (l.state === 'bogus' ? 'is-bad' : ''))
+          + '">' + esc(l.state) + '</td>'
+          + '<td class="dd-cmp-data">' + esc(l.detail) + '</td></tr>');
+      }
+      out.push('</table>');
+      out.push('<h3>' + esc(d.status.toUpperCase()) + '</h3>');
+      out.push('<p class="dd-cmp-note">' + esc(VERDICT[d.status] || '')
+        + '</p>');
+      showModal(out.join(''));
+    }, function (err) {
+      showModal('<h2>Check the signatures</h2><p class="dd-muted">'
+        + esc(err && err.message ? err.message : 'that did not work')
+        + '</p>');
+    });
+  }
+
   function gettingStarted() {
     showModal('<h2>Getting Started</h2>'
       + '<p>Type a name, press Run, then press Next once for every hop. Each '
@@ -380,6 +429,7 @@
       if (act === 'presets') { open(false); presetsModal(); return; }
       if (act === 'export') { open(false); exportModal(); return; }
       if (act === 'compare') { open(false); compareModal(); return; }
+      if (act === 'validate') { open(false); validateModal(); return; }
       if (act === 'export-fit') { doExport('fit'); return; }
       if (act === 'export-view') { doExport('view'); return; }
       if (act === 'getting-started') { open(false); gettingStarted(); return; }

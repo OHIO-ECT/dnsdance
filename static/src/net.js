@@ -39,6 +39,7 @@
       });
     },
     compare: function (q) { return post('/api/compare', q); },
+    validate: function (q) { return post('/api/validate', q); },
     walk: function (q) { return post('/api/walk', q); },
     command: function (line, family) {
       return post('/api/command', { line: line, family: family || 4 });

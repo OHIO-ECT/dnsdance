@@ -164,6 +164,9 @@
     els.play.disabled = !r.plan || r.atEnd();
     els.addClient.disabled = r.busy || !r.plan || !r.done
       || r.plan.mode !== 'iterative';
+    els.watch.disabled = !r.plan || !r.done;
+    els.watch.textContent = r.watching ? 'Stop' : 'Watch';
+    els.watch.className = 'dd-sbtn' + (r.watching ? ' is-on' : '');
     els.play.textContent = r.playing ? 'Pause' : 'Play';
     els.play.className = 'dd-sbtn' + (r.playing ? ' is-on' : '');
 
@@ -173,6 +176,23 @@
 
     renderResolvers();
     renderPick();
+    renderCommand(r);
+  }
+
+  /* The command for the step on screen, with a copy button. A cache hit has no
+     command, because no command would reproduce it. */
+  function renderCommand(r) {
+    var hop = r.plan ? r.currentHop() : null;
+    var cmd = hop && hop.kind !== 'cached' ? hop.command : null;
+    if (!cmd) {
+      els.cmd.className = 'dd-cmd';
+      els.cmd.innerHTML = '';
+      return;
+    }
+    els.cmd.className = 'dd-cmd is-on';
+    els.cmd.innerHTML = '<code>' + esc(cmd) + '</code>'
+      + '<button type="button" class="dd-copy" data-act="copy-cmd" '
+      + 'title="Copy this command so you can run it yourself">copy</button>';
   }
 
   /* One line per arrow. The question half and the answer half say different
@@ -300,6 +320,8 @@
       else if (act === 'first') { NS.steps.first(); }
       else if (act === 'reset') { NS.steps.run.reset(); refresh(); }
       else if (act === 'add-client') { NS.steps.addClient(query()); }
+      else if (act === 'copy-cmd') { copyCommand(t); }
+      else if (act === 'watch') { NS.steps.watch(query(), 20); }
       else if (act === 'play') { NS.steps.play(1400); }
       else if (act === 'reask') { NS.steps.reask(); }
       else if (act === 'zoom-in') { NS.render.zoomBy(1.25); }
@@ -346,6 +368,24 @@
     });
   }
 
+  function copyCommand(btn) {
+    var code = els.cmd.querySelector('code');
+    if (!code) { return; }
+    var done = function () {
+      btn.textContent = 'copied';
+      btn.className = 'dd-copy is-done';
+      setTimeout(function () {
+        btn.textContent = 'copy';
+        btn.className = 'dd-copy';
+      }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code.textContent).then(done, done);
+    } else {
+      done();
+    }
+  }
+
   function applyPreset(id) {
     for (var i = 0; i < presets.length; i++) {
       var p = presets[i];
@@ -367,14 +407,15 @@
       name: $('dd-name'), type: $('dd-type'), mode: $('dd-mode'),
       tree: $('dd-tree'), learned: $('dd-learned'), note: $('dd-note'),
       counter: $('dd-counter'), score: $('dd-score'),
-      resolvers: $('dd-resolvers'), pick: $('dd-pick'),
+      resolvers: $('dd-resolvers'), pick: $('dd-pick'), cmd: $('dd-cmd'),
       modeBadge: $('dd-mode-badge'), familyBadge: $('dd-family-badge'),
       dnssecBadge: $('dd-dnssec-badge'),
       first: document.querySelector('[data-act="first"]'),
       back: document.querySelector('[data-act="back"]'),
       next: document.querySelector('[data-act="next"]'),
       play: document.querySelector('[data-act="play"]'),
-      addClient: document.querySelector('[data-act="add-client"]')
+      addClient: document.querySelector('[data-act="add-client"]'),
+      watch: document.querySelector('[data-act="watch"]')
     };
 
     var hadQuery = readUrl();

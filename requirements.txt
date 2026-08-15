@@ -1,4 +1,6 @@
 dnspython==2.8.0
+# dnspython needs this to verify signatures; without it validation cannot run
+cryptography==50.0.0
 fastapi==0.141.1
 uvicorn[standard]==0.42.0
 pydantic==2.13.4

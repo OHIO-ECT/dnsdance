@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import cmd, guard, models, walk
+from . import cmd, dnssec, guard, models, walk
 
 log = logging.getLogger("dnsdance")
 logging.basicConfig(level=logging.INFO,
@@ -187,6 +187,29 @@ async def compare(req: models.CompareRequest, request: Request):
             "count": len(answers),
         })
     return {"qname": qname, "qtype": qtype, "dnssec": req.dnssec, "rows": rows}
+
+
+@app.post("/api/validate")
+async def validate(req: models.ValidateRequest, request: Request):
+    """Check the signatures rather than merely collecting them."""
+    client = guard.client_of(request)
+    qtype = req.qtype.upper()
+    rev = walk.reverse_of(req.qname)
+    if rev:
+        qname = guard.check_name(rev)
+        qtype = "PTR"
+    else:
+        qname = guard.check_name(req.qname)
+    if qtype not in models.TYPES:
+        raise guard.Denied(400, "dnsdance does not ask for %s records." % qtype)
+    resolver = guard.check_target(req.resolver or RESOLVERS[1]["ip"])
+    # A chain is a handful of DS and DNSKEY lookups; charge for them.
+    guard.spend(client, 4)
+    result = await dnssec.validate_chain(qname, qtype, resolver=resolver,
+                                         timeout=guard.TIMEOUT)
+    result["qname"] = qname
+    result["qtype"] = qtype
+    return result
 
 
 @app.post("/api/walk")

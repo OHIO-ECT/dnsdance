@@ -71,12 +71,15 @@
     <button type="button" class="dd-sbtn" data-act="reset" title="Clear and start over">Reset</button>
     <button type="button" class="dd-sbtn" data-act="add-client"
             title="A second person asks this same resolver the same question">+ Client</button>
+    <button type="button" class="dd-sbtn" data-act="watch"
+            title="Ask the same question again every 20 seconds and record what each run costs">Watch</button>
   </div>
   <span id="dd-counter" class="dd-counter">no query yet</span>
   <div id="dd-resolvers"></div>
   <span id="dd-pick"></span>
   <div id="dd-score" class="dd-score"></div>
   <div id="dd-note"><span class="dd-note-idle">Pick a name and press Run. Each step sends a real query from this server.</span></div>
+  <div id="dd-cmd" class="dd-cmd"></div>
 </div>
 
 <main id="dd-app" class="dd-app">

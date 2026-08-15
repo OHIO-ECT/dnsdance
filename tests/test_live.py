@@ -220,3 +220,32 @@ async def test_a_new_name_under_a_warm_delegation_skips_the_top():
     real = [h for h in hops if h["kind"] != "cached"]
     assert real and real[0]["zone"] != ".", \
         "edu is already known, so the root is not asked again"
+
+
+async def test_the_chain_of_trust_verifies_a_signed_zone():
+    """Not collected and labelled: actually checked, against the root anchor."""
+    from app import dnssec
+    r = await dnssec.validate_chain("cloudflare.com", "A", timeout=5.0)
+    assert r["status"] == dnssec.SECURE
+    zones = [l["zone"] for l in r["links"]]
+    assert zones[0] == "." and "com." in zones
+    assert all(l["state"] == dnssec.SECURE for l in r["links"])
+
+
+async def test_an_unsigned_zone_is_insecure_not_bogus():
+    """ohio.edu has no DS and edu proves it, so the chain stops honestly."""
+    from app import dnssec
+    r = await dnssec.validate_chain("www.ohio.edu", "A", timeout=5.0)
+    assert r["status"] == dnssec.INSECURE
+    last = r["links"][-1]
+    assert last["zone"] == "ohio.edu."
+    assert last["state"] == dnssec.INSECURE
+
+
+async def test_a_broken_signature_is_bogus():
+    """dnssec-failed.org exists to fail, and it must fail here too."""
+    from app import dnssec
+    r = await dnssec.validate_chain("dnssec-failed.org", "A", timeout=5.0)
+    assert r["status"] == dnssec.BOGUS
+    assert r["links"][0]["state"] == dnssec.SECURE, "the root still checks out"
+    assert any(l["state"] == dnssec.BOGUS for l in r["links"])

@@ -560,6 +560,59 @@ html.dd-hivis .dd-tip { font-size: 0.92rem; }
   text-align: right;
 }
 
+/* The command that reproduces the step on screen. The whole point of the tool
+   is that a student can retype this, so it gets its own line rather than
+   hiding in a tooltip. */
+.dd-cmd {
+  flex: 1 0 100%;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.dd-cmd.is-on { display: flex; }
+.dd-cmd code {
+  font-family: var(--dd-font-mono);
+  font-size: 0.78rem;
+  color: var(--dd-ink);
+  background: var(--dd-panel);
+  border: 1px solid var(--dd-hairline);
+  border-radius: 4px;
+  padding: 2px 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+  max-width: calc(100% - 90px);
+}
+.dd-copy {
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: bold;
+  cursor: pointer;
+  padding: 2px 9px;
+  border-radius: 4px;
+  border: 1px solid var(--dd-edge);
+  background: var(--dd-panel);
+  color: var(--dd-ink-muted);
+  white-space: nowrap;
+}
+.dd-copy:hover { border-color: var(--dd-accent); color: var(--dd-accent); }
+.dd-copy.is-done { color: var(--dd-reply); border-color: var(--dd-reply); }
+
+/* Repeat runs of the same question. */
+.dd-watch-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.72rem;
+  padding: 2px 0 2px 7px;
+  border-left: 3px solid var(--dd-reply);
+  margin-bottom: 2px;
+}
+.dd-watch-row.is-cold { border-left-color: var(--dd-warn); }
+.dd-watch-t { font-family: var(--dd-font-mono); color: var(--dd-ink-muted); width: 6ch; }
+.dd-watch-q { font-weight: bold; color: var(--dd-ink); white-space: nowrap; }
+.dd-watch-note { color: var(--dd-ink-muted); }
+
 /* Resolver comparison table. */
 .dd-cmp { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
 .dd-cmp th, .dd-cmp td {

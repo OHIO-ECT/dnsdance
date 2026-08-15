@@ -42,6 +42,12 @@
     /* How many people have asked this resolver. Each one is a session in the
        diagram, and every session after the first is the caching lesson. */
     this.clients = 1;
+    /* Repeat runs of the same question against the same warm resolver, with
+       the cost of each one recorded. Watching that cost jump back up is what
+       a TTL expiring looks like from outside. */
+    this.watching = false;
+    this.watchLog = [];
+    this.watchAt = 0;
   };
 
   /* The cursor counts arrows, not round trips, so the number in the counter is
@@ -247,6 +253,71 @@
     }, fail);
   }
 
+  var watchTimer = null;
+
+  /* Ask the same question again, on a timer, against the resolver's own cache.
+     Nothing is drawn: the diagram keeps showing the walk it was showing, and
+     the log is the artefact. Each run reports what it cost, so the moment a
+     short lived answer expires shows up as the count climbing back. */
+  function watch(query, seconds) {
+    if (run.watching) { unwatch(); return; }
+    if (!run.plan) { return; }
+    run.watching = true;
+    run.watchAt = Date.now();
+    if (!run.watchLog.length) {
+      run.watchLog.push({
+        t: 0, queries: run.queries(), hits: run.cacheHits(),
+        ms: run.elapsed(), note: 'the first run, from nothing'
+      });
+    }
+    emit();
+
+    var tick = function () {
+      if (!run.watching) { return; }
+      var q = query || run.query;
+      NS.net.walk({
+        qname: q.qname, qtype: q.qtype, mode: q.mode, family: q.family,
+        dnssec: q.dnssec, resolver: q.resolver,
+        cache: run.state ? run.state.cache : null
+      }).then(function (data) {
+        if (!run.watching) { return; }
+        if (data.state) { run.state = data.state; }
+        var hops = data.hops || [];
+        var real = 0, hits = 0, ms = 0, ttl = null, i;
+        for (i = 0; i < hops.length; i++) {
+          if (hops[i].kind === 'cached') {
+            hits += 1;
+            if (hops[i].ttl_left !== undefined) { ttl = hops[i].ttl_left; }
+          } else { real += 1; }
+          ms += hops[i].elapsed_ms || 0;
+        }
+        /* Only report a remaining life when the cache supplied the answer
+           itself. On a partial run the hit is some nameserver's address, and
+           quoting its two day TTL next to a re-walk reads as nonsense. */
+        run.watchLog.push({
+          t: Math.round((Date.now() - run.watchAt) / 1000),
+          queries: real, hits: hits, ms: ms,
+          ttl: real === 0 ? ttl : null,
+          note: real === 0 ? 'wholly from memory'
+            : (hits ? 'the answer had expired, the delegations had not'
+               : 'walked again')
+        });
+        if (run.watchLog.length > 40) { run.watchLog.shift(); }
+        emit();
+        watchTimer = setTimeout(tick, (seconds || 20) * 1000);
+      }, function () {
+        watchTimer = setTimeout(tick, (seconds || 20) * 1000);
+      });
+    };
+    watchTimer = setTimeout(tick, (seconds || 20) * 1000);
+  }
+
+  function unwatch() {
+    run.watching = false;
+    if (watchTimer) { clearTimeout(watchTimer); watchTimer = null; }
+    emit();
+  }
+
   function back() {
     if (run.busy || run.cursor <= 0) { return; }
     run.cursor -= 1;
@@ -335,6 +406,8 @@
     stop: stop,
     setPrefer: function (ip) { run.prefer = ip; emit(); },
     addClient: addClient,
+    watch: watch,
+    unwatch: unwatch,
     reask: reask,
     canReask: canReask
   };

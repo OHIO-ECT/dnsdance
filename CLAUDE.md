@@ -52,6 +52,7 @@ app/walk.py      the walk. Classification, next hop, glue detours, CNAMEs. The c
 app/fmt.py       dig shaped output from a dnspython message
 app/cmd.py       typed command line into structured parameters, never a shell
 app/guard.py     token buckets, target and name validation, caps
+app/dnssec.py    the chain of trust, actually verified against the root anchor
 app/models.py    request schemas
 app/main.py      routes, presets, resolver list, state sanitising
 static/index.html   structure plus ordered script tags
@@ -151,6 +152,10 @@ Acceptance cases worth keeping working:
 - `cloudflare.com A` with DNSSEC: DS at every level, RRSIG on the answer
 - `ohio.edu DS` with DNSSEC: NSEC3, state `proven-unsigned`
 - `com NS` with `bufsize=0`: truncates and retries over TCP
+- `cloudflare.com A` validated: secure, every link checked from the root anchor
+- `www.ohio.edu A` validated: insecure at `ohio.edu`, proven by NSEC at `edu`
+- `dnssec-failed.org A` validated: bogus, no key hashes to the parent's DS
+- `www.ohio.edu A` twice through one resolver: 8 queries then 0
 
 ## 6. Standing rules
 

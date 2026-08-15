@@ -51,6 +51,12 @@ class CompareRequest(BaseModel):
     family: int = 4
 
 
+class ValidateRequest(BaseModel):
+    qname: str = Field(max_length=253)
+    qtype: str = "A"
+    resolver: Optional[str] = None
+
+
 class CommandRequest(BaseModel):
     line: str = Field(max_length=400)
     family: int = 4

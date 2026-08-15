@@ -38,16 +38,18 @@ reading order.
 | D16 | Favicons cut from the brand mark by `tools/icons.py`: a 16, a 32, a 180 for iOS and a multi size `favicon.ico`, linked from the app and all four docs pages |
 | D31 | Getting Started shown once on a first visit, remembered in `dnsdance.intro`, and skipped when the URL already carries a query so a prepared link is never covered by a modal |
 | D32 | A second client sharing the resolver. The cache lives in the walk state the browser posts back, so the server still holds nothing, and the records and TTLs in it are the real ones. Client one walks the tree, client two is answered from memory with no packet at all, and once the short lived answer expires client three re-walks only the bottom because the delegations are still warm |
+| D15 | The command for the step on screen, on its own line under the narration, with a copy button. A cache hit shows none, because no command reproduces it |
+| D28 | Full DNSSEC validation. The root key is checked against the IANA anchor typed into `dnssec.py`, every zone's key against its parent's DS, and the answer against the key of the zone holding it. Verdicts are secure, insecure or bogus, and insecure is not a failure |
+| D29 | Watch mode. The same question re-asked every 20 seconds against the same warm resolver, each run's cost logged, so a TTL expiring shows up as the query count climbing back |
 
 ## Remaining
 
-Sorted by tier, S to L, then by ID.
+Nothing outstanding. Every item raised so far has shipped.
+
+New work goes in a table here, sorted by tier S to L then by ID:
 
 | ID | Tier | Item | Notes | Depends on |
 |---|---|---|---|---|
-| D15 | S | Copy button on each step's command | The command is printed but has to be selected by hand | none |
-| D28 | L | Full DNSSEC validation | Currently the chain of trust evidence is collected and labelled but signatures are not verified against the root trust anchor | none |
-| D29 | L | Query along a path over time | Re-run a walk on a timer to show TTLs expiring and hops reappearing | none |
 
 ## Notes
 
@@ -130,6 +132,19 @@ Sorted by tier, S to L, then by ID.
   at 16 pixels across every one of them has to be duck. Run it when the ducky
   changes. Pillow is needed only for that, so it is deliberately not in
   `requirements.txt` and the output is committed.
+- **Validation does not care who handed you the records.** `dnssec.py` fetches
+  DS and DNSKEY sets through one resolver rather than walking the tree a second
+  time, because a signature checks out or it does not regardless of the
+  messenger. It asks with checking disabled on purpose: a validating resolver
+  would otherwise refuse to hand over the very broken data the bogus case
+  exists to show.
+- **The root anchor is the one thing believed rather than looked up.** It is
+  typed into `ANCHORS` in `dnssec.py`, both the 2017 and 2024 KSKs, and that is
+  worth saying out loud in a lecture rather than hiding. If root KSK rollover
+  ever completes, this is the line that needs editing.
+- **`cryptography` is a real runtime dependency now**, not an optional extra.
+  dnspython raises rather than verifying without it, and the failure looks like
+  an unreachable root, so a missing install reads as a network problem.
 - **The layout means three things in three directions**: the resolver's memory
   above it, the network to its right, people below it. Clients spread leftwards
   from seat one, so the first client never moves when a second arrives. Stacking

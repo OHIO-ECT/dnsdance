@@ -178,6 +178,25 @@
       }
     }
 
+    /* Repeat runs. The column that matters is the query count: it drops to
+       nothing while the answer is alive and climbs back the moment it is not,
+       which is a TTL expiring seen from the outside. */
+    if (run.watchLog && run.watchLog.length) {
+      out.push('<div class="dd-learn-head">Same question, again'
+        + '<span class="dd-learn-count">'
+        + (run.watching ? 'watching' : 'stopped') + '</span></div>');
+      for (var w = run.watchLog.length - 1; w >= 0; w--) {
+        var e = run.watchLog[w];
+        out.push('<div class="dd-watch-row' + (e.queries ? ' is-cold' : '')
+          + '"><span class="dd-watch-t">t+' + e.t + 's</span>'
+          + '<span class="dd-watch-q">' + e.queries + ' quer'
+          + (e.queries === 1 ? 'y' : 'ies') + '</span>'
+          + '<span class="dd-watch-note">' + esc(e.note)
+          + (e.ttl !== null && e.ttl !== undefined
+            ? ', ' + e.ttl + 's left' : '') + '</span></div>');
+      }
+    }
+
     if (skippable > 0) {
       out.push('<div class="dd-learn-foot">Ask the same name again while these '
         + 'are still alive and the resolver skips the first ' + skippable
