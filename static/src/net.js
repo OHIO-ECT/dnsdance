@@ -33,9 +33,12 @@
 
   NS.net = {
     start: function (q) { return post('/api/start', q); },
-    step: function (state, timeout) {
-      return post('/api/step', { state: state, timeout: timeout || 2.0 });
+    step: function (state, timeout, prefer) {
+      return post('/api/step', {
+        state: state, timeout: timeout || 2.0, prefer: prefer || null
+      });
     },
+    compare: function (q) { return post('/api/compare', q); },
     walk: function (q) { return post('/api/walk', q); },
     command: function (line, family) {
       return post('/api/command', { line: line, family: family || 4 });

@@ -29,9 +29,12 @@ The interface is DigSite's, deliberately, so the two read as siblings.
 - **One uvicorn worker.** The host wide rate limit in `guard.py` is a module
   level token bucket. Two workers silently doubles the ceiling. The unit file
   says so; keep the query path async so one worker does not block.
-- **Only accessibility preferences persist in `localStorage`**
-  (`dnsdance.theme`, `dnsdance.hivis`, `dnsdance.header`). Query state lives in
-  the URL, so a link opens the exact walk it promises.
+- **Almost nothing persists in `localStorage`**: the three accessibility
+  preferences (`dnsdance.theme`, `dnsdance.hivis`, `dnsdance.header`) and
+  `dnsdance.intro`, which records that the Getting Started window has been shown
+  once. Query state never persists; it lives in the URL, so a link opens the
+  exact walk it promises. All four keys are cleared together by Clear Local Data
+  and by the Firefox reset, so a shared machine greets the next person.
 - **No em dash, no en dash, no ellipsis.** Not in code, comments, UI text or
   docs, and not as HTML entities or three periods either. Use a hyphen, a comma,
   parentheses, or the word "to". `tests/scan.py` enforces this.
@@ -66,6 +69,7 @@ static/src/menu.js      drawer and modals
 static/src/app.js       boot
 docs/            index, student, faculty, maintainer
 deploy/          systemd unit and nginx vhost
+tools/icons.py   cuts the favicon set out of the brand mark, run by hand
 tests/           unit, live, scan, shot
 ```
 

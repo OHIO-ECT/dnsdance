@@ -103,6 +103,12 @@
       + '</div>';
   }
 
+  function barClass(hop) {
+    if (hop.kind === 'answer') { return 'is-answer'; }
+    if (hop.sub) { return 'is-detour'; }
+    return '';
+  }
+
   function shorten(s) {
     s = String(s);
     return s.length > 64 ? s.slice(0, 63) + '~' : s;
@@ -149,6 +155,29 @@
     for (var m = 0; m < run.hops.length && m < revealed; m++) {
       if (run.hops[m].kind === 'referral') { skippable += 1; }
     }
+    /* Time per query. The numbers are already collected, and seeing the root
+       at 16ms next to the local authoritative at 6ms makes the point that
+       distance is not the same as depth. */
+    var shownHops = run.hops.slice(0, revealed);
+    if (shownHops.length > 1) {
+      var peak = 1, q;
+      for (q = 0; q < shownHops.length; q++) {
+        peak = Math.max(peak, shownHops[q].elapsed_ms || 0);
+      }
+      out.push('<div class="dd-learn-head">Time per query'
+        + '<span class="dd-learn-count">' + run.elapsed() + 'ms</span></div>');
+      for (q = 0; q < shownHops.length; q++) {
+        var hp = shownHops[q];
+        var ms = hp.elapsed_ms || 0;
+        var zl = hp.zone === '.' ? 'root' : String(hp.zone).replace(/\.$/, '');
+        out.push('<div class="dd-time-row">'
+          + '<span class="dd-time-zone">' + esc(zl) + '</span>'
+          + '<span class="dd-time-bar"><i class="' + esc(barClass(hp))
+          + '" style="width:' + ((ms / peak) * 100).toFixed(1) + '%"></i></span>'
+          + '<span class="dd-time-ms">' + ms + 'ms</span></div>');
+      }
+    }
+
     if (skippable > 0) {
       out.push('<div class="dd-learn-foot">Ask the same name again while these '
         + 'are still alive and the resolver skips the first ' + skippable

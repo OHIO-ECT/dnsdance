@@ -29,11 +29,22 @@ class StartRequest(BaseModel):
 class StepRequest(BaseModel):
     state: Dict[str, Any]
     timeout: float = 2.0
+    # Which of the nameservers the referral named the browser would like asked.
+    # Advisory: walk.py ignores anything that was not on offer.
+    prefer: Optional[str] = None
 
 
 class WalkRequest(StartRequest):
     timeout: float = 2.0
     limit: int = 32
+
+
+class CompareRequest(BaseModel):
+    qname: str = Field(max_length=253)
+    qtype: str = "A"
+    dnssec: bool = True
+    cd: bool = False
+    family: int = 4
 
 
 class CommandRequest(BaseModel):

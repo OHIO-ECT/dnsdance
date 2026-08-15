@@ -525,6 +525,57 @@ html.dd-hivis .dd-tip { font-size: 0.92rem; }
 }
 .dd-learn-bar i { display: block; height: 100%; background: var(--dd-ok); }
 .dd-learn-row.is-soon .dd-learn-bar i { background: var(--dd-warn); }
+/* Time per query. */
+.dd-time-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 0.72rem;
+}
+.dd-time-zone {
+  font-family: var(--dd-font-mono);
+  color: var(--dd-ink-muted);
+  width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dd-time-bar {
+  flex: 1 1 auto;
+  height: 8px;
+  background: var(--dd-bg-alt);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.dd-time-bar i { display: block; height: 100%; background: var(--dd-query); }
+.dd-time-bar i.is-answer { background: var(--dd-reply); }
+.dd-time-bar i.is-detour { background: var(--dd-warn); }
+.dd-time-ms {
+  font-family: var(--dd-font-mono);
+  color: var(--dd-ink-muted);
+  width: 6ch;
+  text-align: right;
+}
+
+/* Resolver comparison table. */
+.dd-cmp { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.dd-cmp th, .dd-cmp td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--dd-hairline);
+  vertical-align: top;
+}
+.dd-cmp th { color: var(--dd-ink-muted); font-size: 0.72rem; text-transform: uppercase; }
+.dd-cmp td.is-ok { color: var(--dd-reply); font-weight: bold; }
+.dd-cmp td.is-bad { color: var(--dd-bad); font-weight: bold; }
+.dd-cmp .dd-cmp-data {
+  font-family: var(--dd-font-mono);
+  font-size: 0.72rem;
+  color: var(--dd-ink-muted);
+}
+.dd-cmp-note { font-size: 0.75rem; color: var(--dd-ink-muted); }
+
 .dd-learn-note {
   font-size: 0.72rem;
   color: var(--dd-warn);

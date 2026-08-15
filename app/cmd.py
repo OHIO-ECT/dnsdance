@@ -25,6 +25,7 @@ HELP = """dnsdance terminal. Real queries, sent from this server.
   dig +tcp <name>              use TCP instead of UDP
   dig +short <name>            just the answer data
   dig +bufsize=512 <name>      shrink the EDNS buffer and watch TC appear
+  dig -x <address>             reverse lookup, walking in-addr.arpa
   dig -4 | -6                  choose the address family
   host <name>                  short form lookup
   resolvers                    the recursive resolvers this tool knows
@@ -62,7 +63,7 @@ def parse(line, family=4):
 
     req = {"verb": "dig", "server": None, "qname": None, "qtype": None,
            "trace": False, "rd": True, "do": False, "cd": False, "tcp": False,
-           "short": False, "family": family, "bufsize": 4096}
+           "short": False, "family": family, "bufsize": 4096, "reverse": False}
 
     if verb == "host":
         req["short"] = True
@@ -70,6 +71,8 @@ def parse(line, family=4):
     for tok in parts[1:]:
         if tok.startswith("@"):
             req["server"] = tok[1:]
+        elif tok == "-x":
+            req["reverse"] = True
         elif tok == "-4":
             req["family"] = 4
         elif tok == "-6":
@@ -106,6 +109,15 @@ def parse(line, family=4):
 
     if not req["qname"]:
         raise ParseError("give a name to look up, as in  dig www.ohio.edu")
+
+    # dig -x wants an address, and an address typed on its own means the same
+    # thing whether or not the flag was given.
+    rev = walk.reverse_of(req["qname"])
+    if rev:
+        req["qname"] = rev
+        req["qtype"] = "PTR"
+    elif req["reverse"]:
+        raise ParseError("dig -x wants an address, as in  dig -x 8.8.8.8")
     req["qtype"] = req["qtype"] or "A"
     return req
 

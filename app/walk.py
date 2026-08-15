@@ -23,8 +23,11 @@ file carries comments at all:
    last real failure rather than the last attempt.
 """
 
+import ipaddress
+
 import dns.flags
 import dns.name
+import dns.reversename
 import dns.rcode
 import dns.rdataclass
 import dns.rdatatype
@@ -307,11 +310,38 @@ def narrate(info, ctx):
     return "%s gave an answer with nothing useful in it." % zlabel
 
 
-def _pick(servers, tried):
+def _pick(servers, tried, prefer=None):
+    """Which nameserver to ask next.
+
+    prefer lets the browser name one of the set the referral handed back. The
+    choice is still made here rather than there: the browser can say which of
+    the servers this zone published it would like asked, and gets ignored if it
+    names one that was not offered or has already been tried. That keeps a
+    lecture able to ask "does it still work if we use a different one" without
+    a second implementation of the walk appearing in JavaScript.
+    """
+    if prefer:
+        for s in servers:
+            if s["ip"] == prefer and prefer not in tried:
+                return s
     for s in servers:
         if s["ip"] not in tried:
             return s
     return None
+
+
+def reverse_of(qname):
+    """An address typed where a name belongs means a reverse lookup.
+
+    8.8.8.8 becomes 8.8.8.8.in-addr.arpa and the type becomes PTR. Same walk,
+    same mechanism, and a shape that surprises people the first time they see
+    the octets written backwards.
+    """
+    try:
+        ipaddress.ip_address(qname.strip())
+    except ValueError:
+        return None
+    return dns.reversename.from_address(qname.strip()).to_text()
 
 
 def start(qname, qtype, mode="iterative", family=4, do=False, cd=False,
@@ -335,7 +365,7 @@ def start(qname, qtype, mode="iterative", family=4, do=False, cd=False,
     }
 
 
-async def step(state, timeout=2.0):
+async def step(state, timeout=2.0, prefer=None):
     """Send exactly one query and return (hop, new_state).
 
     The state goes back to the browser untouched apart from what this function
@@ -349,7 +379,7 @@ async def step(state, timeout=2.0):
         state["error"] = "gave up after %d hops" % MAX_HOPS
         return None, state
 
-    server = _pick(state["servers"], state["tried"])
+    server = _pick(state["servers"], state["tried"], prefer)
     if server is None:
         state["done"] = True
         state["error"] = "no nameserver in this set answered"

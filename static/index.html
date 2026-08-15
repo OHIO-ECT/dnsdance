@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ECT DNS Dance</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16.png">
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <link rel="stylesheet" href="iz.css">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -11,7 +15,7 @@
 
 <header id="dd-toolbar">
   <div class="brand">
-    <img class="brand-mark" src="images/ducky-small-canvas-clear-dnsdance.png" alt="DNS Dance">
+    <img class="brand-mark" src="images/ducky-small-clear-network-dnsdance.png" alt="DNS Dance">
     <span class="brand-text">
       <span class="brand-text-full">ECT DNS Dance</span>
       <span class="brand-text-short">DNS Dance</span>
@@ -39,6 +43,8 @@
       <option>CNAME</option>
       <option>DS</option>
       <option>DNSKEY</option>
+      <option>PTR</option>
+      <option>SRV</option>
       <option>CAA</option>
     </select>
     <label for="dd-mode" class="dd-lbl">Mode</label>
@@ -66,6 +72,7 @@
   </div>
   <span id="dd-counter" class="dd-counter">no query yet</span>
   <div id="dd-resolvers"></div>
+  <span id="dd-pick"></span>
   <div id="dd-score" class="dd-score"></div>
   <div id="dd-note"><span class="dd-note-idle">Pick a name and press Run. Each step sends a real query from this server.</span></div>
 </div>

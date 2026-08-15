@@ -36,6 +36,9 @@
        one press put the packet in the air and the next press land it. */
     this.pending = null;
     this.inflight = null;
+    /* Which of the nameservers a referral named the instructor wants asked
+       next. Advisory only: walk.py ignores one that was not offered. */
+    this.prefer = null;
   };
 
   /* The cursor counts arrows, not round trips, so the number in the counter is
@@ -160,7 +163,9 @@
     emit();
 
     var snapshot = JSON.parse(JSON.stringify(run.state));
-    run.inflight = NS.net.step(run.state, 2.0).then(function (data) {
+    var prefer = run.prefer;
+    run.prefer = null;
+    run.inflight = NS.net.step(run.state, 2.0, prefer).then(function (data) {
       run.busy = false;
       run.state = data.state;
       run.done = !!data.done;
@@ -273,6 +278,7 @@
     last: last,
     play: play,
     stop: stop,
+    setPrefer: function (ip) { run.prefer = ip; emit(); },
     reask: reask,
     canReask: canReask
   };

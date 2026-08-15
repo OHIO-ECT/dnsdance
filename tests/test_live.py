@@ -150,3 +150,31 @@ async def test_every_hop_carries_a_reproducible_command():
         assert hop["command"].startswith("dig ")
         assert hop["server"]["ip"] in hop["command"]
         assert ";; ->>HEADER<<-" in hop["text"]
+
+
+async def test_reverse_walk_reaches_in_addr_arpa():
+    """An address walks the same tree with the octets written backwards."""
+    hops, state = await run("8.8.8.8.in-addr.arpa", "PTR", limit=16)
+    assert state["done"] is True
+    zones = [h["zone"] for h in hops]
+    assert "in-addr.arpa." in zones, "the walk must pass through in-addr.arpa"
+    last = hops[-1]
+    assert last["kind"] == "answer"
+    assert any(r["type"] == "PTR" for r in last["answer"])
+
+
+async def test_preferring_a_nameserver_actually_asks_it():
+    state = walk.start("ohio.edu", "NS")
+    wanted = state["servers"][7]
+    hop, _ = await walk.step(state, timeout=4.0, prefer=wanted["ip"])
+    assert hop["server"]["ip"] == wanted["ip"]
+    assert hop["kind"] == "referral", "any root server answers the same way"
+
+
+async def test_the_walk_works_from_any_of_the_root_servers():
+    """The redundancy the referral is asserting, actually checked."""
+    for i in (0, 4, 11):
+        state = walk.start("ohio.edu", "NS")
+        pick = state["servers"][i]
+        hop, state = await walk.step(state, timeout=4.0, prefer=pick["ip"])
+        assert hop["child"] == "edu.", "%s gave a different answer" % pick["name"]

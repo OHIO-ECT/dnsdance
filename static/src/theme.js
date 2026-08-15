@@ -10,7 +10,12 @@
   var NEXT = { auto: 'dark', dark: 'light', light: 'auto' };
   var LABELS = { auto: 'Auto', dark: 'Dark', light: 'Light' };
 
-  var KEYS = ['dnsdance.theme', 'dnsdance.hivis', 'dnsdance.header'];
+  /* dnsdance.intro is not an accessibility preference, but it is the only way
+     to know a visitor has been here before, and it is cleared with the rest so
+     Clear Local Data and the Firefox reset both put a shared machine back to
+     greeting the next person. */
+  var KEYS = ['dnsdance.theme', 'dnsdance.hivis', 'dnsdance.header',
+              'dnsdance.intro'];
 
   function get(k, d) {
     try { var v = localStorage.getItem(k); return v === null ? d : v; }
@@ -74,8 +79,13 @@
     applyHeader(header());
   }
 
+  function seenIntro() { return get('dnsdance.intro', '') === '1'; }
+  function markIntro() { set('dnsdance.intro', '1'); }
+
   NS.theme = {
     init: init,
+    seenIntro: seenIntro,
+    markIntro: markIntro,
     cycle: cycle,
     refreshBadges: refreshBadges,
     clearLocal: clearLocal,

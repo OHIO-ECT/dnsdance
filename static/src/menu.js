@@ -67,6 +67,8 @@
 
     out.push(section('Lecture'));
     out.push(item('presets', 'Examples', 'Walks that reliably show one thing'));
+    out.push(item('compare', 'Compare the resolvers',
+      'Ask every resolver the same question at once'));
     out.push(item('export', 'Save the diagram as a PNG'));
     out.push(item('copy-link', 'Copy the link to this query'));
 
@@ -206,6 +208,62 @@
     NS.render.toPng(host, which, exportName(which), 2);
   }
 
+  /* The validation demo in one click. Drawing two recursive walks side by side
+     would be two diagrams of two arrows each, which says far less than the
+     rcode, the AD bit and the answer in a table. */
+  function compareModal() {
+    var q = NS.ui.query();
+    if (!q.qname) { return; }
+    showModal('<h2>Compare the resolvers</h2>'
+      + '<p class="dd-muted">Asking every resolver for <b>' + esc(q.qname)
+      + ' ' + esc(q.qtype) + '</b> with DNSSEC requested.</p>'
+      + '<p class="dd-muted">Waiting for four answers.</p>');
+    NS.net.compare({
+      qname: q.qname, qtype: q.qtype, dnssec: true, family: q.family
+    }).then(function (d) {
+      var rows = d.rows || [];
+      var out = ['<h2>Compare the resolvers</h2>',
+        '<p class="dd-muted">The same question, <b>' + esc(d.qname) + ' '
+        + esc(d.qtype) + '</b>, asked of each resolver with DNSSEC '
+        + 'requested.</p>',
+        '<table class="dd-cmp"><tr><th>Resolver</th><th>Status</th>'
+        + '<th>AD</th><th>Time</th><th>Answer</th></tr>'];
+      var anyBad = false, anyOk = false;
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var bad = r.rcode !== 'NOERROR';
+        if (bad) { anyBad = true; } else { anyOk = true; }
+        out.push('<tr><td><b>' + esc(r.label) + '</b><br>'
+          + '<span class="dd-cmp-data">' + esc(r.ip) + '</span></td>'
+          + '<td class="' + (bad ? 'is-bad' : 'is-ok') + '">'
+          + esc(r.rcode || 'no reply') + '</td>'
+          + '<td>' + (r.ad ? 'set' : '-') + '</td>'
+          + '<td class="dd-cmp-data">' + (r.elapsed_ms || 0) + 'ms</td>'
+          + '<td class="dd-cmp-data">'
+          + (r.answers.length ? esc(r.answers.join('<br>')).replace(/&lt;br&gt;/g, '<br>') : '(none)')
+          + '</td></tr>');
+      }
+      out.push('</table>');
+      if (anyBad && anyOk) {
+        out.push('<p class="dd-cmp-note">The resolvers disagree, and neither is '
+          + 'broken. The ones returning SERVFAIL validate DNSSEC and will not '
+          + 'hand over an answer whose signatures do not check out. The one '
+          + 'returning an answer does not validate, so it passes on what it '
+          + 'was given.</p>');
+      } else if (anyOk) {
+        out.push('<p class="dd-cmp-note">Everyone agrees. Where the AD bit is '
+          + 'set, that resolver checked the signatures itself and is telling '
+          + 'you the answer is authentic. Try dnssec-failed.org to see them '
+          + 'disagree.</p>');
+      }
+      showModal(out.join(''));
+    }, function (err) {
+      showModal('<h2>Compare the resolvers</h2><p class="dd-muted">'
+        + esc(err && err.message ? err.message : 'that did not work')
+        + '</p>');
+    });
+  }
+
   function gettingStarted() {
     showModal('<h2>Getting Started</h2>'
       + '<p>Type a name, press Run, then press Next once for every hop. Each '
@@ -321,6 +379,7 @@
       if (act === 'toggle-step-mode') { rebuild(); return; }
       if (act === 'presets') { open(false); presetsModal(); return; }
       if (act === 'export') { open(false); exportModal(); return; }
+      if (act === 'compare') { open(false); compareModal(); return; }
       if (act === 'export-fit') { doExport('fit'); return; }
       if (act === 'export-view') { doExport('view'); return; }
       if (act === 'getting-started') { open(false); gettingStarted(); return; }
@@ -338,6 +397,10 @@
     });
   }
 
-  NS.menu = { init: init, close: function () { open(false); } };
+  NS.menu = {
+    init: init,
+    close: function () { open(false); },
+    gettingStarted: gettingStarted
+  };
   NS.modal = { show: showModal, close: closeModal };
 })(window.DnsDance = window.DnsDance || {});

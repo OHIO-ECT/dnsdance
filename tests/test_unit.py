@@ -399,3 +399,62 @@ def test_single_forwarded_for_is_the_client():
 def test_no_forwarded_for_falls_back_to_the_peer():
     req = FakeRequest({}, peer="198.51.100.7")
     assert guard.client_of(req) == "198.51.100.7"
+
+
+# ---- reverse lookups ---------------------------------------------------
+
+
+def test_reverse_of_ipv4():
+    assert walk.reverse_of("8.8.8.8") == "8.8.8.8.in-addr.arpa."
+
+
+def test_reverse_of_ipv6():
+    assert walk.reverse_of("2001:4860:4860::8888").endswith(".ip6.arpa.")
+
+
+def test_reverse_of_a_name_is_not_a_reverse():
+    assert walk.reverse_of("www.ohio.edu") is None
+    assert walk.reverse_of("") is None
+
+
+def test_dig_minus_x_becomes_a_ptr_walk():
+    r = cmd.parse("dig -x 8.8.8.8")
+    assert r["qname"] == "8.8.8.8.in-addr.arpa."
+    assert r["qtype"] == "PTR"
+
+
+def test_a_bare_address_is_a_reverse_walk_too():
+    r = cmd.parse("dig 8.8.8.8")
+    assert r["qname"] == "8.8.8.8.in-addr.arpa."
+    assert r["qtype"] == "PTR"
+
+
+def test_dig_minus_x_needs_an_address():
+    with pytest.raises(cmd.ParseError):
+        cmd.parse("dig -x www.ohio.edu")
+
+
+# ---- preferring a nameserver -------------------------------------------
+
+
+SET = [{"name": "a.", "ip": "192.0.2.1"},
+       {"name": "b.", "ip": "192.0.2.2"},
+       {"name": "c.", "ip": "192.0.2.3"}]
+
+
+def test_pick_takes_the_first_untried_by_default():
+    assert walk._pick(SET, [])["ip"] == "192.0.2.1"
+    assert walk._pick(SET, ["192.0.2.1"])["ip"] == "192.0.2.2"
+
+
+def test_pick_honours_a_preference():
+    assert walk._pick(SET, [], "192.0.2.3")["ip"] == "192.0.2.3"
+
+
+def test_pick_ignores_a_preference_not_on_offer():
+    """The browser may name a server; it may not invent one."""
+    assert walk._pick(SET, [], "198.51.100.9")["ip"] == "192.0.2.1"
+
+
+def test_pick_ignores_a_preference_already_tried():
+    assert walk._pick(SET, ["192.0.2.3"], "192.0.2.3")["ip"] == "192.0.2.1"

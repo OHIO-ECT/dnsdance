@@ -8,6 +8,17 @@
     NS.term.init();
     NS.ui.init();
     NS.menu.init();
+    greet();
+  }
+
+  /* Say hello once. Not over a prepared link, though: arriving with a query in
+     the URL means someone followed a link to a particular walk, and putting a
+     modal over it is the wrong greeting. */
+  function greet() {
+    if (NS.theme.seenIntro()) { return; }
+    NS.theme.markIntro();
+    if (location.search.indexOf('q=') >= 0) { return; }
+    NS.menu.gettingStarted();
   }
 
   boot();

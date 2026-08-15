@@ -59,6 +59,10 @@ PRESETS = [
     {"id": "nxdomain", "label": "A name that does not exist",
      "qname": "nosuchname.ohio.edu", "qtype": "A", "mode": "iterative",
      "note": "NXDOMAIN is an answer, not a failure"},
+    {"id": "reverse", "label": "A reverse lookup",
+     "qname": "8.8.8.8", "qtype": "PTR", "mode": "iterative",
+     "note": "an address walks in-addr.arpa with the octets written backwards, "
+             "which is the same mechanism wearing a surprising shape"},
     {"id": "contrast", "label": "What the resolver does for you",
      "qname": "www.ohio.edu", "qtype": "A", "mode": "recursive",
      "resolver": "132.235.9.75",
@@ -89,8 +93,16 @@ async def resolvers():
 
 def _open(req, client):
     """Validate a start request and build the opening state."""
-    qname = guard.check_name(req.qname)
     qtype = req.qtype.upper()
+    # An address typed where a name belongs is a reverse lookup. Convert before
+    # validating, because a raw IPv6 address is full of colons and would never
+    # pass a check meant for hostnames.
+    rev = walk.reverse_of(req.qname)
+    if rev:
+        qname = guard.check_name(rev)
+        qtype = "PTR"
+    else:
+        qname = guard.check_name(req.qname)
     if qtype not in models.TYPES:
         raise guard.Denied(400, "dnsdance does not ask for %s records." % qtype)
     mode = req.mode if req.mode in models.MODES else "iterative"
@@ -123,8 +135,55 @@ async def step(req: models.StepRequest, request: Request):
     state = _sanitize(req.state)
     guard.spend(client, 1)
     timeout = guard.check_timeout(req.timeout)
-    hop, state = await walk.step(state, timeout=timeout)
+    prefer = req.prefer
+    if prefer:
+        prefer = guard.check_target(prefer)
+    hop, state = await walk.step(state, timeout=timeout, prefer=prefer)
     return {"hop": hop, "state": state, "done": state.get("done", False)}
+
+
+@app.post("/api/compare")
+async def compare(req: models.CompareRequest, request: Request):
+    """The same question to every resolver we know, at once.
+
+    This exists for one demo. Google validates DNSSEC and hands back SERVFAIL
+    for a zone whose signatures do not check out; the campus resolver does not
+    validate and hands the answer over. Neither is broken, they have made
+    different choices, and seeing both answers side by side in one table is the
+    whole lesson. Doing it as two separate runs buries it.
+    """
+    client = guard.client_of(request)
+    qtype = req.qtype.upper()
+    rev = walk.reverse_of(req.qname)
+    if rev:
+        qname = guard.check_name(rev)
+        qtype = "PTR"
+    else:
+        qname = guard.check_name(req.qname)
+    if qtype not in models.TYPES:
+        raise guard.Denied(400, "dnsdance does not ask for %s records." % qtype)
+    family = 6 if req.family == 6 else 4
+
+    rows = []
+    for r in RESOLVERS:
+        guard.spend(client, 1)
+        state = walk.start(qname, qtype, mode="recursive", family=family,
+                           do=req.dnssec, cd=req.cd, resolver=r["ip"])
+        hop, state = await walk.step(state, timeout=guard.TIMEOUT)
+        if hop is None:
+            continue
+        answers = [x["data"] for x in hop.get("answer", [])
+                   if x["type"] not in ("RRSIG",)]
+        rows.append({
+            "id": r["id"], "label": r["label"], "ip": r["ip"], "note": r["note"],
+            "rcode": hop.get("rcode"),
+            "kind": hop.get("kind"),
+            "ad": bool(hop.get("flags", {}).get("ad")),
+            "elapsed_ms": hop.get("elapsed_ms"),
+            "answers": answers[:4],
+            "count": len(answers),
+        })
+    return {"qname": qname, "qtype": qtype, "dnssec": req.dnssec, "rows": rows}
 
 
 @app.post("/api/walk")

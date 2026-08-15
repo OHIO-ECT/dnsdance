@@ -68,7 +68,14 @@
     }
     writeUrl();
     NS.render.resetView();
-    NS.steps.begin(q, opts.stepMode);
+    NS.steps.begin(q, opts.stepMode).then(function () {
+      /* Typing an address turns the query into a PTR walk down in-addr.arpa.
+         The server decides that, so read the type back rather than guessing. */
+      var plan = NS.steps.run.plan;
+      if (plan && plan.qtype && plan.qtype !== els.type.value) {
+        els.type.value = plan.qtype;
+      }
+    });
   }
 
   function note(html, bad) {
@@ -149,6 +156,7 @@
     els.dnssecBadge.hidden = !opts.dnssec;
 
     renderResolvers();
+    renderPick();
   }
 
   /* One line per arrow. The question half and the answer half say different
@@ -181,6 +189,31 @@
     }
     if (hop && hop.narration) { return prefix + esc(hop.narration); }
     return '';
+  }
+
+  /* A referral hands back a whole set and the walk asks one of it. This lets
+     the instructor pick a different one and show that it still works, which is
+     the redundancy point the "named 13, asked 1" label only asserts. */
+  function renderPick() {
+    var r = NS.steps.run;
+    var servers = r.state && r.state.servers;
+    if (!r.plan || r.plan.mode !== 'iterative' || r.done || r.busy
+        || !servers || servers.length < 2) {
+      els.pick.innerHTML = '';
+      return;
+    }
+    var out = ['<label for="dd-pick-sel" class="dd-lbl">Ask</label>',
+      '<select id="dd-pick-sel" class="dd-sel" title="Which of the nameservers '
+      + 'this zone published to ask next">'];
+    for (var i = 0; i < servers.length; i++) {
+      var sv = servers[i];
+      var nm = (sv.name || sv.ip).replace(/\.$/, '');
+      out.push('<option value="' + esc(sv.ip) + '"'
+        + (sv.ip === r.prefer ? ' selected' : '') + '>'
+        + esc(nm) + '</option>');
+    }
+    out.push('</select>');
+    els.pick.innerHTML = out.join('');
   }
 
   function renderResolvers() {
@@ -264,6 +297,11 @@
     els.name.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { run(); }
     });
+    document.addEventListener('change', function (e) {
+      if (e.target && e.target.id === 'dd-pick-sel') {
+        NS.steps.setPrefer(e.target.value);
+      }
+    });
     els.mode.addEventListener('change', function () { writeUrl(); refresh(); });
     els.type.addEventListener('change', writeUrl);
 
@@ -309,7 +347,7 @@
       name: $('dd-name'), type: $('dd-type'), mode: $('dd-mode'),
       tree: $('dd-tree'), learned: $('dd-learned'), note: $('dd-note'),
       counter: $('dd-counter'), score: $('dd-score'),
-      resolvers: $('dd-resolvers'),
+      resolvers: $('dd-resolvers'), pick: $('dd-pick'),
       modeBadge: $('dd-mode-badge'), familyBadge: $('dd-family-badge'),
       dnssecBadge: $('dd-dnssec-badge'),
       first: document.querySelector('[data-act="first"]'),
@@ -349,9 +387,11 @@
     init: init,
     refresh: refresh,
     run: run,
+    query: query,
     adopt: adopt,
     opts: opts,
     presets: function () { return presets; },
+    resolvers: function () { return resolvers; },
     applyPreset: applyPreset,
     family: function () { return opts.family; },
     setFamily: function (f) { opts.family = f; writeUrl(); refresh(); },

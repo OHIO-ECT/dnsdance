@@ -21,8 +21,13 @@
 (function (NS) {
   'use strict';
 
-  var NODE_W = 210, NODE_H = 58;
-  var ROW_Y = 108, COL_X = 246, PAD = 24;
+  /* Boxes are taller than DigSite's 58 and rows further apart to match. The
+     height is not for the text, it is slot room: every arrow's anchor has to
+     fit on the face it arrives at, and the resolver's right face is the
+     bottleneck for the whole diagram. Widening the box would not help, because
+     arrows arrive on the vertical faces. */
+  var NODE_W = 210, NODE_H = 76;
+  var ROW_Y = 126, COL_X = 246, PAD = 24;
   var LEFT_X = 0, RIGHT_X = 560;
 
   /* Pinned, see the note above. */
@@ -366,7 +371,8 @@
      the order the arrows leave. Arrows still point where they point, they just
      start and land somewhere distinguishable. */
   var PERIM = 2 * (NODE_W + NODE_H);
-  var SLOT_GAP = 15;
+  var SLOT_GAP = 20;
+  var CORNER_INSET = 7;
 
   function arcPoint(node, s) {
     s = ((s % PERIM) + PERIM) % PERIM;
@@ -377,6 +383,25 @@
       return { x: x + NODE_W - (s - NODE_W - NODE_H), y: y + NODE_H };
     }
     return { x: x, y: y + NODE_H - (s - 2 * NODE_W - NODE_H) };
+  }
+
+  function tangentAt(s) {
+    s = ((s % PERIM) + PERIM) % PERIM;
+    if (s < NODE_W) { return { x: 1, y: 0 }; }
+    if (s < NODE_W + NODE_H) { return { x: 0, y: 1 }; }
+    if (s < 2 * NODE_W + NODE_H) { return { x: -1, y: 0 }; }
+    return { x: 0, y: -1 };
+  }
+
+  /* The direction this curve will bow, worked out the same way edgeGeom will
+     work it out, so the tie break below agrees with what actually gets drawn. */
+  function bowDir(self, other, kind) {
+    var dx = other.x - self.x, dy = other.y - self.y;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var px = -dy / len, py = dx / len;
+    if (py < 0 || (py === 0 && px < 0)) { px = -px; py = -py; }
+    var side = kind === 'query' ? 1 : -1;
+    return { x: px * side, y: py * side };
   }
 
   function arcOf(node, p) {
@@ -391,28 +416,47 @@
     return 2 * NODE_W + NODE_H + (node.y + NODE_H - p.y);
   }
 
-  /* Push a sorted list apart until neighbours are at least gap apart, then
-     slide the whole run back inside the usable span. If they still will not
-     fit, share the span evenly and accept the crowding. */
-  function spread(us, gap) {
-    var n = us.length, i;
-    if (n < 2) { return us; }
+  /* Which face of the box an arc length sits on, as a low and high bound.
+     Slots are kept inside the face their arrow actually approaches: pushed past
+     a corner, an arrowhead ends up grazing along an edge it is running parallel
+     to instead of pointing into the face it came at, which looks broken and
+     was. */
+  function faceRange(s) {
+    if (s < NODE_W) { return [0, NODE_W]; }
+    if (s < NODE_W + NODE_H) { return [NODE_W, NODE_W + NODE_H]; }
+    if (s < 2 * NODE_W + NODE_H) {
+      return [NODE_W + NODE_H, 2 * NODE_W + NODE_H];
+    }
+    return [2 * NODE_W + NODE_H, PERIM];
+  }
+
+  /* Push a sorted list apart until neighbours are at least gap apart, without
+     letting anything leave the span. If they will not fit at that gap, share
+     the span evenly and accept the crowding. */
+  function spreadWithin(vals, gap, lo, hi) {
+    var n = vals.length, i;
+    if (!n) { return vals; }
+    if (n === 1) {
+      vals[0] = Math.min(hi, Math.max(lo, vals[0]));
+      return vals;
+    }
+    var span = hi - lo;
+    if (gap * (n - 1) > span) { gap = span / (n - 1); }
+    for (i = 0; i < n; i++) {
+      vals[i] = Math.min(hi, Math.max(lo, vals[i]));
+    }
     for (i = 1; i < n; i++) {
-      if (us[i] - us[i - 1] < gap) { us[i] = us[i - 1] + gap; }
+      if (vals[i] - vals[i - 1] < gap) { vals[i] = vals[i - 1] + gap; }
     }
-    var lo = gap, hi = PERIM - gap;
-    var over = us[n - 1] - hi;
-    if (over > 0) {
-      for (i = 0; i < n; i++) { us[i] -= over; }
-      for (i = n - 2; i >= 0; i--) {
-        if (us[i + 1] - us[i] < gap) { us[i] = us[i + 1] - gap; }
-      }
+    var over = vals[n - 1] - hi;
+    if (over > 0) { for (i = 0; i < n; i++) { vals[i] -= over; } }
+    for (i = n - 2; i >= 0; i--) {
+      if (vals[i + 1] - vals[i] < gap) { vals[i] = vals[i + 1] - gap; }
     }
-    if (us[0] < lo) {
-      var span = hi - lo;
-      for (i = 0; i < n; i++) { us[i] = lo + span * (i / (n - 1)); }
+    if (vals[0] < lo) {
+      for (i = 0; i < n; i++) { vals[i] = lo + span * (i / (n - 1)); }
     }
-    return us;
+    return vals;
   }
 
   /* Slots for every arrow touching every box. Returns, per edge index, the
@@ -420,9 +464,11 @@
   function assignAnchors(edges, placed) {
     var byNode = {}, out = {}, i, e, a, b;
 
-    function note(key, idx, end, self, other) {
+    function note(key, idx, end, self, other, kind) {
       if (!byNode[key]) { byNode[key] = []; }
-      byNode[key].push({ idx: idx, end: end, self: self, other: other });
+      byNode[key].push({
+        idx: idx, end: end, self: self, other: other, kind: kind
+      });
     }
 
     for (i = 0; i < edges.length; i++) {
@@ -431,8 +477,8 @@
       b = placed[e.to];
       if (!a || !b) { continue; }
       out[i] = {};
-      note(e.from, i, 'pa', a, b);
-      note(e.to, i, 'pb', b, a);
+      note(e.from, i, 'pa', a, b, e.kind);
+      note(e.to, i, 'pb', b, a, e.kind);
     }
 
     for (var key in byNode) {
@@ -448,30 +494,46 @@
         var len = Math.sqrt(dx * dx + dy * dy) || 1;
         mx += dx / len; my += dy / len;
         it.ideal = arcOf(node, anchor(it.self, it.other));
+
+        /* Two arrows between the same pair of boxes want the same slot, so the
+           tie has to be broken by something that comes out mirrored at the two
+           ends, or the pair crosses itself. Ordering by how far each curve's
+           bow points along the perimeter does exactly that: the perimeter runs
+           clockwise, so the same bow direction projects one way on the box it
+           leaves and the other way on the box it reaches. */
+        var o = bowDir(it.self, it.other, it.kind);
+        var t = tangentAt(it.ideal);
+        it.tie = o.x * t.x + o.y * t.y;
       }
 
-      /* Put the seam of the perimeter behind the box, opposite the way the
-         arrows are heading, so the slots never have to wrap around it. */
-      var mlen = Math.sqrt(mx * mx + my * my) || 1;
-      var back = {
-        x: node.x + NODE_W / 2 - (mx / mlen) * (NODE_W + NODE_H),
-        y: node.y + NODE_H / 2 - (my / mlen) * (NODE_W + NODE_H)
-      };
-      var sBack = arcOf(node, anchor(node, {
-        x: back.x - NODE_W / 2, y: back.y - NODE_H / 2
-      }));
-
+      /* Deal the slots out one face at a time. Working per face rather than
+         around the whole perimeter is what keeps every arrowhead on the side
+         its arrow arrives at; the load spreads by itself, because a box below
+         the resolver is reached off the bottom edge and the root above it off
+         the top. */
+      var faces = {};
       for (j = 0; j < list.length; j++) {
-        list[j].u = ((list[j].ideal - sBack) % PERIM + PERIM) % PERIM;
+        var r = faceRange(list[j].ideal);
+        var fk = String(r[0]);
+        if (!faces[fk]) { faces[fk] = { lo: r[0], hi: r[1], items: [] }; }
+        faces[fk].items.push(list[j]);
       }
-      list.sort(function (p, q) { return p.u - q.u; });
 
-      var us = [];
-      for (j = 0; j < list.length; j++) { us.push(list[j].u); }
-      spread(us, SLOT_GAP);
-
-      for (j = 0; j < list.length; j++) {
-        out[list[j].idx][list[j].end] = arcPoint(node, us[j] + sBack);
+      for (var fkey in faces) {
+        if (!Object.prototype.hasOwnProperty.call(faces, fkey)) { continue; }
+        var face = faces[fkey];
+        face.items.sort(function (p, q) {
+          return (p.ideal - q.ideal) || (p.tie - q.tie);
+        });
+        var vals = [];
+        for (j = 0; j < face.items.length; j++) {
+          vals.push(face.items[j].ideal);
+        }
+        spreadWithin(vals, SLOT_GAP, face.lo + CORNER_INSET,
+          face.hi - CORNER_INSET);
+        for (j = 0; j < face.items.length; j++) {
+          out[face.items[j].idx][face.items[j].end] = arcPoint(node, vals[j]);
+        }
       }
     }
     return out;
@@ -514,7 +576,7 @@
   };
 
   function towerGlyph() {
-    var g = el('g', { transform: 'translate(12,11)' });
+    var g = el('g', { transform: 'translate(12,20)' });
     g.appendChild(el('rect', {
       x: 0, y: 0, width: 22, height: 34, rx: 3, 'class': 'dd-glyph'
     }));
@@ -527,7 +589,7 @@
   }
 
   function pcGlyph() {
-    var g = el('g', { transform: 'translate(9,13)' });
+    var g = el('g', { transform: 'translate(9,22)' });
     g.appendChild(el('rect', {
       x: 0, y: 0, width: 28, height: 19, rx: 2, 'class': 'dd-glyph'
     }));
@@ -558,10 +620,10 @@
       x: 0, y: 0, width: NODE_W, height: NODE_H, rx: 6, 'class': 'dd-node-box'
     }));
     g.appendChild(node.role === 'client' ? pcGlyph() : towerGlyph());
-    g.appendChild(text(46, 17, 'dd-node-role',
+    g.appendChild(text(46, 24, 'dd-node-role',
       node.title || ROLE_TITLE[node.role] || ''));
-    g.appendChild(text(46, 32, 'dd-node-name', truncate(node.name, 24)));
-    g.appendChild(text(46, 47, 'dd-node-sub', truncate(node.sub || '', 26)));
+    g.appendChild(text(46, 42, 'dd-node-name', truncate(node.name, 24)));
+    g.appendChild(text(46, 59, 'dd-node-sub', truncate(node.sub || '', 26)));
     if (node.zone) {
       g.setAttribute('data-tip', (node.title || '') + '\n'
         + node.name + ' at ' + node.sub + '\n'
@@ -579,6 +641,19 @@
     var dx = pb.x - pa.x, dy = pb.y - pa.y;
     var len = Math.sqrt(dx * dx + dy * dy) || 1;
 
+    /* Take the perpendicular from the line between the two boxes, not from the
+       slotted chord.
+
+       The slots deliberately tilt a question and its answer in opposite
+       directions, and a perpendicular taken from the tilted chord inherits that
+       tilt, flipping its own left-right sense between the two. The pair then
+       bows toward each other instead of apart and ends up back on top of
+       itself, which is the very thing the under and over rule exists to
+       prevent. Box to box is the same reference for both halves, so the two
+       genuinely oppose. */
+    var bdx = b.x - a.x, bdy = b.y - a.y;
+    var blen = Math.sqrt(bdx * bdx + bdy * bdy) || 1;
+
     /* Normalise the perpendicular so it always points down the screen, and to
        the right when the arrow is vertical.
 
@@ -590,15 +665,27 @@
        in opposite directions. Pinning the perpendicular to a fixed screen
        direction means the sign of the bow is the only thing choosing a side, so
        under and over mean the same thing whichever way the arrow runs. */
-    var px = -dy / len, py = dx / len;
+    var px = -bdy / blen, py = bdx / blen;
     if (py < 0 || (py === 0 && px < 0)) { px = -px; py = -py; }
 
-    /* Questions bow under, answers bow over. Repeat visits to the same server
-       push further out, because one walk asks the root three times and all
-       three pairs would otherwise share two curves. */
+    /* Questions bow under, answers bow over, and the bow stays shallow.
+
+       Deepening it is tempting, because it is the one dial that visibly widens
+       the gap between the two halves of one exchange, and by that measure alone
+       34 beats 15 comfortably. It is still the wrong dial. A curve bowed that
+       far leaves its own chord far enough to cut straight across the pairs
+       above and below it, so every reply ends up crossing two or three other
+       arrows on its way home. Measuring the pair and not the picture is how
+       that gets shipped; the gap looked better and the diagram was worse.
+
+       Separation at the ends belongs to the slots. The bow only has to say
+       which half is which.
+
+       Repeat visits push further out, because one walk asks the root three
+       times from nearly the same pair of slots. */
     var visit = edge.visit || 0;
     var side = edge.kind === 'query' ? 1 : -1;
-    var off = side * Math.min(34, len * 0.16) * (1 + visit * 0.9);
+    var off = side * Math.min(15, len * 0.06) * (1 + visit * 1.1);
     var mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
     return {
       pa: pa, pb: pb,
