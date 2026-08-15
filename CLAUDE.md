@@ -124,7 +124,12 @@ an obvious crash.
    a hit on a nameserver address in the middle of a glue detour resumes the
    suspended question instead of ending the walk. Marking it done directly was
    tried and quietly truncated the walk.
-11. **Failure stays specific.** REFUSED from a lame server and a timeout from a
+11. **A query setting re-runs the query.** The walk state is built once in
+    `walk.start` and cannot be retrofitted, so DNSSEC, address family, step mode
+    and the resolver choice go through `requery` in `ui.js`. Changing one and
+    leaving the old walk on screen with the new badge lit reads as a broken
+    toggle, which is exactly how it was reported.
+12. **Failure stays specific.** REFUSED from a lame server and a timeout from a
    dead one must not collapse into one state. On failover, report the last real
    failure rather than the last attempt.
 

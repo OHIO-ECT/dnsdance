@@ -307,8 +307,7 @@
       var rbtn = e.target.closest ? e.target.closest('[data-resolver]') : null;
       if (rbtn) {
         opts.resolver = rbtn.getAttribute('data-resolver');
-        writeUrl();
-        refresh();
+        requery();
         return;
       }
       var t = e.target.closest ? e.target.closest('[data-act]') : null;
@@ -445,6 +444,16 @@
     });
   }
 
+  /* These three are part of the question, not decoration around it. Changing
+     one after a walk has run used to do nothing visible, because the walk state
+     was already built without it, so the setting looked broken. Re-run instead:
+     the answer to a different question is a different walk. Before the first
+     Run there is nothing to redo, so nothing fires. */
+  function requery() {
+    writeUrl();
+    if (NS.steps.run.plan) { run(); } else { refresh(); }
+  }
+
   NS.ui = {
     init: init,
     refresh: refresh,
@@ -456,8 +465,8 @@
     resolvers: function () { return resolvers; },
     applyPreset: applyPreset,
     family: function () { return opts.family; },
-    setFamily: function (f) { opts.family = f; writeUrl(); refresh(); },
-    setDnssec: function (v) { opts.dnssec = v; writeUrl(); refresh(); },
-    setStepMode: function (m) { opts.stepMode = m; writeUrl(); refresh(); }
+    setFamily: function (f) { opts.family = f; requery(); },
+    setDnssec: function (v) { opts.dnssec = v; requery(); },
+    setStepMode: function (m) { opts.stepMode = m; requery(); }
   };
 })(window.DnsDance = window.DnsDance || {});

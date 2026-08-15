@@ -41,6 +41,7 @@ reading order.
 | D15 | The command for the step on screen, on its own line under the narration, with a copy button. A cache hit shows none, because no command reproduces it |
 | D28 | Full DNSSEC validation. The root key is checked against the IANA anchor typed into `dnssec.py`, every zone's key against its parent's DS, and the answer against the key of the zone holding it. Verdicts are secure, insecure or bogus, and insecure is not a failure |
 | D29 | Watch mode. The same question re-asked every 20 seconds against the same warm resolver, each run's cost logged, so a TTL expiring shows up as the query count climbing back |
+| D33 | Bug fixed: DNSSEC, address family, step mode and the resolver choice took effect only on the next Run, so changing one after a walk looked like it did nothing. They are part of the question, so changing one now re-runs it |
 
 ## Remaining
 
@@ -132,6 +133,12 @@ New work goes in a table here, sorted by tier S to L then by ID:
   at 16 pixels across every one of them has to be duck. Run it when the ducky
   changes. Pillow is needed only for that, so it is deliberately not in
   `requirements.txt` and the output is committed.
+- **A setting that is part of the question re-runs the question.** DNSSEC, the
+  address family, step mode and the resolver choice all go through `requery` in
+  `ui.js`, because the walk state is built once at `start` and cannot be
+  retrofitted with a DO bit afterwards. Changing one used to leave the diagram
+  showing the old walk with the new badge lit, which reads as broken. Nothing
+  fires before the first Run, when there is no walk to redo.
 - **Validation does not care who handed you the records.** `dnssec.py` fetches
   DS and DNSKEY sets through one resolver rather than walking the tree a second
   time, because a signature checks out or it does not regardless of the

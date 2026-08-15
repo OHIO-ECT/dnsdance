@@ -426,6 +426,7 @@
         return;
       }
       if (act === 'toggle-step-mode') { rebuild(); return; }
+      if (act === 'toggle-mode-badge') { return; }
       if (act === 'presets') { open(false); presetsModal(); return; }
       if (act === 'export') { open(false); exportModal(); return; }
       if (act === 'compare') { open(false); compareModal(); return; }
