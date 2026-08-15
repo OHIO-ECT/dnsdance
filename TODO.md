@@ -130,6 +130,11 @@ Sorted by tier, S to L, then by ID.
   at 16 pixels across every one of them has to be duck. Run it when the ducky
   changes. Pillow is needed only for that, so it is deliberately not in
   `requirements.txt` and the output is committed.
+- **The layout means three things in three directions**: the resolver's memory
+  above it, the network to its right, people below it. Clients spread leftwards
+  from seat one, so the first client never moves when a second arrives. Stacking
+  a second client underneath the first was tried and is wrong: the answer going
+  to the lower one is then drawn straight through the upper one's box.
 - **The cache is carried, not kept.** It rides in the walk state the browser
   posts back, which is what let a resolver cache exist without breaking the rule
   against a server side one, and without the server holding session state.

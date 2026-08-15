@@ -59,8 +59,13 @@
      the middle, and no formula survives that. Building the graph and reading
      the numbers back off it means there is one description of what an arrow is,
      and everything else asks it. */
-  var CLIENT2 = '__client2';
   var CACHE = '__cache';
+
+  /* Clients get a seat number and a key of their own, so a third or a fourth
+     person is a layout question rather than a code change. */
+  function clientKey(seat) {
+    return seat === 1 ? CLIENT : '__client' + seat;
+  }
 
   var memo = { key: null, graph: null };
 
@@ -151,7 +156,7 @@
     }
 
     add(CLIENT, {
-      key: CLIENT, role: 'client', row: null, col: 0, chain: 0,
+      key: CLIENT, role: 'client', row: null, col: 0, chain: 0, seat: 1,
       title: 'You', name: 'your browser', sub: 'pressed Run', step: 0
     });
 
@@ -204,13 +209,13 @@
 
     for (si = 0; si < sessions.length; si++) {
       var ses = sessions[si];
-      ckey = ses.client === 1 ? CLIENT : CLIENT2;
+      ckey = clientKey(ses.client);
       if (ses.client !== 1) {
         add(ckey, {
           key: ckey, role: 'client', row: null, col: 0, chain: 0,
           seat: ses.client,
-          title: 'A Second Person', name: 'another browser',
-          sub: 'same resolver', step: n + 1
+          title: ses.client === 2 ? 'A Second Person' : 'Another Person',
+          name: 'another browser', sub: 'same resolver', step: n + 1
         });
       }
 
@@ -297,7 +302,7 @@
     return {
       nodes: nodes, order: order, edges: edges, rows: rows,
       mode: mode, hops: hops, sessions: sessions, maxStep: n,
-      CLIENT: CLIENT, CLIENT2: CLIENT2, CACHE: CACHE, RESOLVER: RESOLVER
+      CLIENT: CLIENT, CACHE: CACHE, RESOLVER: RESOLVER
     };
   }
 
@@ -423,8 +428,8 @@
     shortZone: shortZone,
     hasGlue: hasGlue,
     CLIENT: CLIENT,
-    CLIENT2: CLIENT2,
     CACHE: CACHE,
+    clientKey: clientKey,
     RESOLVER: RESOLVER
   };
 })(window.DnsDance = window.DnsDance || {});

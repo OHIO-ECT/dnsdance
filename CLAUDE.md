@@ -87,38 +87,43 @@ an obvious crash.
 2. **The walk logic exists exactly once**, in `walk.py`. The browser drives the
    walk but never decides a next hop. If you find yourself computing one in
    JavaScript, stop: that is a second implementation and it will drift.
-3. **Rows are allocated lazily and never renumbered.** A zone gets a row the
+3. **The left column means three things in three directions.** The resolver's
+   memory sits above it, the network to its right, people below it, and clients
+   spread leftwards from seat one so the first never moves when a second
+   arrives. Stacking clients vertically draws the answer to the lower one
+   straight through the upper one's box.
+4. **Rows are allocated lazily and never renumbered.** A zone gets a row the
    first time the walk reaches it and keeps it forever. Nothing is compacted or
    reordered, which is what keeps the picture still while a class is watching.
    Reserving rows from the query name's ancestry up front was tried and is
    worse: it leaves a permanent gap for every ancestor that never hosts a
    nameserver, and `www.ohio.edu` is exactly such a name.
-4. **Nodes are keyed on zone plus address, not address alone.**
+5. **Nodes are keyed on zone plus address, not address alone.**
    `a.edu-servers.net` and `a.gtld-servers.net` are both 192.5.6.30. Keying on
    the address collapses two levels of the hierarchy into one box and loses the
    delegation the tool exists to show. Each box names the zone it answers for,
    so two boxes with the same address do not read as a bug.
-5. **Chain ids only ever increase.** A glue detour opens a chain and resuming
+6. **Chain ids only ever increase.** A glue detour opens a chain and resuming
    restores the previous id, so a counter that decrements will hand the same id
    to a later alias.
-6. **Steps already taken are never re-sent.** `steps.js` snapshots the walk
+7. **Steps already taken are never re-sent.** `steps.js` snapshots the walk
    state as it stood *before* each hop; by the time a hop is in the list the
    state has moved past it, so re-asking from the state after it sends the
    following question instead. Only live stepping fills those snapshots, so
    re-ask is live only.
-7. **A CNAME answered completely in one message is an answer, not a chase.** A
+8. **A CNAME answered completely in one message is an answer, not a chase.** A
    recursive resolver returns the alias and the target's record together.
    Treating that as an unfinished CNAME sends the walk back to the root for a
    name that was already resolved.
-8. **The resolver's cache travels in the walk state, never on the server.**
+9. **The resolver's cache travels in the walk state, never on the server.**
    `main.py` rebuilds it entry by entry with `_sane_cache` rather than trusting
    what arrives, because a browser could otherwise hand the tool an address to
    go and query. A dropped entry costs one extra real query and nothing else.
-9. **A cache hit is an answer.** It routes through `_advance` like any other, so
+10. **A cache hit is an answer.** It routes through `_advance` like any other, so
    a hit on a nameserver address in the middle of a glue detour resumes the
    suspended question instead of ending the walk. Marking it done directly was
    tried and quietly truncated the walk.
-10. **Failure stays specific.** REFUSED from a lame server and a timeout from a
+11. **Failure stays specific.** REFUSED from a lame server and a timeout from a
    dead one must not collapse into one state. On failover, report the last real
    failure rather than the last attempt.
 

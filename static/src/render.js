@@ -30,13 +30,17 @@
   var ROW_Y = 126, COL_X = 246, PAD = 24;
   var LEFT_X = 0, RIGHT_X = 560;
 
-  /* Pinned, see the note above. The cache sits behind the resolver, away from
-     the network, because it is the one thing the resolver consults without
-     sending anything. A second client stacks under the first. */
+  /* Pinned, see the note above.
+
+     Three directions, one meaning each: memory above the resolver, the network
+     to its right, people below it. Stacking a second client under the first was
+     tried and is wrong, because the answer going to the lower one is then drawn
+     straight through the upper one's box. People sit side by side instead, and
+     spread leftwards so the first client never moves when a second arrives. */
   var RESOLVER_Y = PAD + ROW_Y * 0.8;
   var CLIENT_Y = PAD + ROW_Y * 2.0;
-  var CLIENT_GAP = NODE_H + 44;
-  var CACHE_X = -(NODE_W + 70);
+  var SEAT_X = NODE_W + 100;
+  var CACHE_Y = RESOLVER_Y - (NODE_H + 52);
 
   var SVGNS = 'http://www.w3.org/2000/svg';
 
@@ -357,13 +361,10 @@
   }
 
   function posOf(graph, node) {
-    if (node.key === graph.CLIENT) { return { x: LEFT_X, y: CLIENT_Y }; }
-    if (node.key === graph.CLIENT2) {
-      return { x: LEFT_X, y: CLIENT_Y + CLIENT_GAP };
+    if (node.role === 'client') {
+      return { x: LEFT_X - SEAT_X * ((node.seat || 1) - 1), y: CLIENT_Y };
     }
-    if (node.key === graph.CACHE) {
-      return { x: CACHE_X, y: RESOLVER_Y };
-    }
+    if (node.key === graph.CACHE) { return { x: LEFT_X, y: CACHE_Y }; }
     if (node.key === graph.RESOLVER) { return { x: LEFT_X, y: RESOLVER_Y }; }
     if (node.row === null || node.row === undefined) { return null; }
     return { x: RIGHT_X + node.col * COL_X, y: PAD + node.row * ROW_Y };
