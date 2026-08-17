@@ -814,14 +814,31 @@ html.dd-hivis .dd-tip { font-size: 0.92rem; }
   border-radius: 9px;
   padding: 1px 8px;
 }
-.drawer-submenu-chev { margin-left: auto; transition: transform 0.12s; }
-.drawer-item.drawer-submenu-toggle.is-open .drawer-submenu-chev { transform: rotate(90deg); }
-.dd-subdrawer {
-  position: static;
-  margin: 2px 0 6px 10px;
+.drawer-submenu-chev { margin-left: auto; }
+.drawer-item.drawer-submenu-toggle.is-open {
   background: var(--dd-bg-alt);
-  box-shadow: none;
-  min-width: 0;
+  color: var(--dd-accent);
+}
+
+/* Sub drawers fly out to the left rather than expanding downwards. The menu is
+   anchored to the right edge of the window, so left is the only direction with
+   room, and it keeps the parent list from shifting under the pointer when one
+   opens. Leaving top unset places the flyout at its static position, which is
+   the row that opened it. */
+.dd-subdrawer {
+  position: absolute;
+  /* top must be reset: this element also carries .dropdown-drawer, whose
+     top: calc(100% + 6px) would otherwise drop every flyout to the same place
+     below the whole menu rather than beside the row that opened it. */
+  top: auto;
+  right: 100%;
+  left: auto;
+  /* Pulls the flyout's first row level with the row that opened it. */
+  margin: -28px 8px 0 0;
+  min-width: 210px;
+  background: var(--dd-panel);
+  box-shadow: var(--dd-shadow-lg);
+  z-index: 80;
 }
 .drawer-sep { height: 1px; background: var(--dd-hairline); margin: 5px 4px; }
 .drawer-hint {

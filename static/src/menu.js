@@ -1,8 +1,10 @@
 /* The hamburger drawer and the modals.
 
    Same machinery as DigSite: the drawer is rebuilt on every open so its state
-   pills are always current, sub drawers render inline with one open at a time,
-   and every click is handled by one delegated listener on [data-act]. */
+   pills are always current, one sub drawer is open at a time, and every click
+   is handled by one delegated listener on [data-act]. Sub drawers fly out to
+   the left rather than expanding downwards, because the menu is anchored to the
+   right edge of the window and that is the only direction with room. */
 (function (NS) {
   'use strict';
 
@@ -40,7 +42,7 @@
       + 'data-act="sub-' + id + '" aria-expanded="false" '
       + 'aria-controls="dd-sub-' + id + '">'
       + '<span>' + esc(label) + '</span>'
-      + '<span class="drawer-submenu-chev" aria-hidden="true">&#9656;</span>'
+      + '<span class="drawer-submenu-chev" aria-hidden="true">&#9666;</span>'
       + '</button>'
       + '<div id="dd-sub-' + id + '" class="dropdown-drawer dd-subdrawer" '
       + 'hidden role="menu" aria-label="' + esc(label) + '">' + body + '</div>';
