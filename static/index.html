@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="auto">
+<html lang="en" data-theme="auto" class="dd-term-min">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -105,10 +105,11 @@
   </section>
 </main>
 
-<div id="dd-term" class="dd-term">
+<div id="dd-term" class="dd-term is-min">
   <div id="dd-termbar" class="dd-termbar">
     <span class="dd-termtitle">Terminal</span>
-    <button type="button" id="dd-term-min" class="dd-term-btn" aria-label="Minimize">&#8211;</button>
+    <button type="button" id="dd-term-close" class="dd-term-btn"
+            aria-label="Close the terminal" title="Close. Reopen it from the menu">&#10005;</button>
   </div>
   <div id="dd-screen" class="dd-screen" role="log" aria-live="polite" tabindex="0"></div>
   <div class="dd-inputline">
@@ -117,7 +118,6 @@
            spellcheck="false" autocapitalize="off" aria-label="Command line">
   </div>
 </div>
-<button type="button" id="dd-termrestore" class="dd-termrestore">Terminal</button>
 
 <footer class="dd-footer">
   <span>dnsdance.its.ohio.edu</span>

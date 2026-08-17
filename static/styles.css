@@ -730,23 +730,6 @@ html.dd-hivis .dd-tip { font-size: 0.92rem; }
   color: var(--dd-term-ink);
   caret-color: var(--dd-accent);
 }
-.dd-termrestore {
-  position: fixed;
-  left: 14px;
-  bottom: 44px;
-  z-index: 40;
-  display: none;
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: bold;
-  cursor: pointer;
-  padding: 5px 12px;
-  border-radius: var(--dd-radius);
-  border: 1px solid var(--dd-accent);
-  background: var(--dd-accent-dk);
-  color: #fff;
-}
-.dd-termrestore.is-on { display: block; }
 
 /* ---- footer ----------------------------------------------------------- */
 
@@ -890,6 +873,27 @@ html.dd-hivis .dd-tip { font-size: 0.92rem; }
 .dd-btn.is-primary { background: var(--dd-accent); color: #fff; border-color: var(--dd-accent); }
 html[data-theme="dark"] .dd-btn.is-primary { color: #10201a; }
 .dd-muted { color: var(--dd-ink-muted); }
+.dd-modal-card ol { margin: 6px 0 10px; padding-left: 22px; line-height: 1.55; }
+.dd-modal-card li { margin-bottom: 5px; }
+
+/* A control named in prose, drawn to look like the thing on screen. */
+.dd-key {
+  font-family: var(--dd-font-mono);
+  font-size: 0.8rem;
+  font-weight: bold;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--dd-edge);
+  background: var(--dd-bg-alt);
+  color: var(--dd-ink);
+}
+.dd-key.is-primary {
+  background: var(--dd-accent);
+  border-color: var(--dd-accent);
+  color: #fff;
+}
+html[data-theme="dark"] .dd-key.is-primary { color: #10201a; }
 
 /* About box, laid out like ENE's. ENE hardcodes its greys and its hairline;
    these go through the tokens instead so the box follows Dark and High

@@ -9,7 +9,7 @@
   'use strict';
 
   var drawer, btn;
-  var SUBS = ['settings', 'docs'];
+  var SUBS = ['advanced', 'settings', 'docs'];
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -50,6 +50,8 @@
 
   function section(t) { return '<div class="drawer-section">' + esc(t) + '</div>'; }
 
+  function sep() { return '<div class="drawer-sep"></div>'; }
+
   function menuHtml() {
     var o = NS.ui.opts;
     var out = [];
@@ -67,14 +69,18 @@
     out.push(item('reask', 'Ask this step again',
       'Send this one query again instead of reusing the response'));
 
-    out.push(section('Lecture'));
-    out.push(item('presets', 'Examples', 'Walks that reliably show one thing'));
-    out.push(item('validate', 'Check the signatures',
-      'Walk the chain of trust from the root anchor and verify every link'));
-    out.push(item('compare', 'Compare the resolvers',
-      'Ask every resolver the same question at once'));
-    out.push(item('export', 'Save the diagram as a PNG'));
-    out.push(item('copy-link', 'Copy the link to this query'));
+    out.push(sep());
+    out.push(submenu('advanced', 'Advanced',
+      row('toggle-terminal', 'Terminal',
+        NS.term.isOpen() ? 'Shown' : 'Hidden', 'dd-terminal-state',
+        'A command line that runs real queries from this server')
+      + item('presets', 'Examples', 'Walks that reliably show one thing')
+      + item('validate', 'Check the signatures',
+        'Walk the chain of trust from the root anchor and verify every link')
+      + item('compare', 'Compare the resolvers',
+        'Ask every resolver the same question at once')
+      + item('export', 'Save as PNG')
+      + item('copy-link', 'Copy the link to this query')));
 
     out.push(section('Appearance'));
     out.push(row('cycle-dark-mode', 'Dark Mode', 'Auto', 'dd-theme-state'));
@@ -93,6 +99,13 @@
     out.push(item('about', 'About'));
 
     return out.join('');
+  }
+
+  /* Update one pill in place. Rebuilding the whole drawer would close whichever
+     flyout the row was clicked in, which reads as the menu shutting itself. */
+  function setPill(role, value) {
+    var n = document.querySelector('[data-role="' + role + '"]');
+    if (n) { n.textContent = value; }
   }
 
   function rebuild() {
@@ -317,9 +330,37 @@
 
   function gettingStarted() {
     showModal('<h2>Getting Started</h2>'
-      + '<p>Type a name, press Run, then press Next once for every hop. Each '
-      + 'press sends a real DNS query from this server and draws the answer as '
-      + 'it arrives. The line under the buttons says what just happened.</p>'
+      + '<p>dnsdance sends real DNS queries from this server and draws each '
+      + 'answer as it arrives. <b>You drive it, one query at a time.</b></p>'
+
+      + '<h3>The short version</h3>'
+      + '<ol>'
+      + '<li>A name is already in the box at the top. Press '
+      + '<span class="dd-key is-primary">Run</span>.</li>'
+      + '<li>Now press <span class="dd-key is-primary">Next &gt;</span>. '
+      + '<b>Keep pressing it.</b> Every press sends one real query and draws '
+      + 'one more arrow.</li>'
+      + '<li>After each press, read the sentence under the buttons. It says '
+      + 'what just happened, in plain words.</li>'
+      + '</ol>'
+      + '<p class="dd-muted">Nothing happens on its own. If the diagram looks '
+      + 'stuck, it is waiting for you to press Next.</p>'
+
+      + '<h3>The other buttons</h3>'
+      + '<p><span class="dd-key">&lt; Back</span> and '
+      + '<span class="dd-key">|&lt;</span> step backwards, replaying what came '
+      + 'back rather than asking again. <span class="dd-key">Play</span> '
+      + 'presses Next for you. <span class="dd-key">Reset</span> clears it. '
+      + '<span class="dd-key">+ Client</span> has a second person ask this same '
+      + 'resolver the same question, which is how caching becomes visible. '
+      + '<span class="dd-key">Watch</span> repeats the question every twenty '
+      + 'seconds so you can watch a TTL run out.</p>'
+
+      + '<h3>Without touching the mouse</h3>'
+      + '<p>Right arrow or space is Next, left arrow is Back, and Home returns '
+      + 'to the start, so a presenter remote drives the whole thing. Plus and '
+      + 'minus zoom the diagram, and 0 fits it back in the frame.</p>'
+
       + '<h3>The three modes</h3>'
       + '<p><b>Iterative</b> is the dance: root, then the TLD, then the zone '
       + 'itself, following real referrals. <b>Recursive</b> asks one resolver '
@@ -328,12 +369,11 @@
       + '<p>Running the same name in Iterative and then Recursive is the whole '
       + 'lesson in two clicks.</p>'
       + '<h3>In your own terminal</h3>'
-      + '<p>Every step prints the exact command that reproduces it. Try:</p>'
+      + '<p>Every step prints the exact command that reproduces it, with a '
+      + 'copy button. There is a terminal in here too, under Advanced in the '
+      + 'menu, which runs the same real queries. Try:</p>'
       + '<pre class="dd-pre">dig +norecurse @198.41.0.4 www.ohio.edu A\n'
-      + 'dig +trace www.ohio.edu</pre>'
-      + '<h3>Keys</h3>'
-      + '<p>Right arrow or space steps forward, left arrow steps back, Home '
-      + 'returns to the start. A presenter remote usually sends those.</p>');
+      + 'dig +trace www.ohio.edu</pre>');
   }
 
   /* Laid out like ENE's about box: a tagline, then subheaded blocks, with each
@@ -428,6 +468,12 @@
         return;
       }
       if (act === 'toggle-step-mode') { rebuild(); return; }
+      if (act === 'toggle-terminal') {
+        NS.term.open(!NS.term.isOpen());
+        setPill('dd-terminal-state',
+          NS.term.isOpen() ? 'Shown' : 'Hidden');
+        return;
+      }
       if (act === 'toggle-mode-badge') { return; }
       if (act === 'presets') { open(false); presetsModal(); return; }
       if (act === 'export') { open(false); exportModal(); return; }

@@ -5,8 +5,11 @@
 
   function boot() {
     NS.theme.init();
-    NS.term.init();
+    /* ui before term: opening or closing the terminal changes how much room
+       the diagram has, so it asks the renderer to refit, and the renderer is
+       not wired up until ui.init has found its elements. */
     NS.ui.init();
+    NS.term.init();
     NS.menu.init();
     greet();
   }

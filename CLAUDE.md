@@ -63,7 +63,7 @@ static/src/model.js     hops into nodes and numbered arrows, row allocation
 static/src/steps.js     the cursor, both stepping models, the step cache
 static/src/render.js    the SVG with progressive reveal
 static/src/learned.js   the right hand pane, live TTL countdown
-static/src/term.js      terminal drag, resize, history
+static/src/term.js      terminal drag, resize, history. Closed until the menu opens it
 static/src/ui.js        toolbar, step controls, narration, URL sync
 static/src/theme.js     theme, high visibility, header hide
 static/src/menu.js      drawer and modals

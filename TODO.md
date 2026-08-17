@@ -43,6 +43,9 @@ reading order.
 | D29 | Watch mode. The same question re-asked every 20 seconds against the same warm resolver, each run's cost logged, so a TTL expiring shows up as the query count climbing back |
 | D33 | Bug fixed: DNSSEC, address family, step mode and the resolver choice took effect only on the next Run, so changing one after a walk looked like it did nothing. They are part of the question, so changing one now re-runs it |
 | D34 | Menu sub drawers fly out to the left instead of expanding downwards, aligned with the row that opened them, with the chevron pointing the way they go |
+| D35 | The terminal is off the canvas. It starts closed, is opened from a Terminal row in the menu that shows whether it is up, and closes from its own button. While it is shut the diagram gets the whole pane back |
+| D36 | The Lecture section became an Advanced submenu holding all of it, and the export row reads Save as PNG. Toggling a row inside a flyout updates just that pill rather than rebuilding the drawer, which used to shut the flyout under the pointer |
+| D37 | Getting Started rewritten as three numbered steps that lead with pressing Next, because the tool does nothing on its own and a first time visitor had no way to know that. Every control is named and drawn the way it looks on screen. The student guide opens the same way |
 
 ## Remaining
 
@@ -134,6 +137,15 @@ New work goes in a table here, sorted by tier S to L then by ID:
   at 16 pixels across every one of them has to be duck. Run it when the ducky
   changes. Pillow is needed only for that, so it is deliberately not in
   `requirements.txt` and the output is committed.
+- **A toggle inside a flyout must not rebuild the drawer.** `rebuild()`
+  regenerates the whole menu, which closes whichever flyout the row was clicked
+  in and reads as the menu shutting itself. Rows living in a flyout update their
+  own pill with `setPill` instead. Rows at the top level may still rebuild.
+- **`ui.init` runs before `term.init`.** Opening or closing the terminal changes
+  how much room the diagram has, so it asks the renderer to refit, and the
+  renderer is not wired up until `ui.init` has found its elements. The terminal
+  also starts closed in the markup, not just in script, so it cannot flash into
+  view before boot runs.
 - **A sub drawer carries both `dropdown-drawer` and `dd-subdrawer`**, so
   anything the parent class positions has to be reset explicitly. `top` is the
   one that bites: left unset, `top: calc(100% + 6px)` from the parent drops

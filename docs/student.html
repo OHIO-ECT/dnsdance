@@ -21,11 +21,21 @@
 <main class="doc-body">
 
 <h2 id="start">Start here</h2>
-<p>Type a name in the box at the top, press Run, then press Next once for every
-hop. Each press sends a real DNS query from the server this page is running on.
-The sentence under the buttons says what just happened.</p>
-<p>Right arrow or space steps forward, left arrow steps back, Home returns to
-the start.</p>
+<p>dnsdance sends real DNS queries and draws each answer as it arrives. You
+drive it, one query at a time.</p>
+<ol>
+  <li>A name is already in the box at the top. Press <b>Run</b>.</li>
+  <li>Now press <b>Next &gt;</b>, and keep pressing it. Every press sends one
+  real query from the server this page runs on, and draws one more arrow.</li>
+  <li>After each press, read the sentence under the buttons. It says what just
+  happened.</li>
+</ol>
+<p>Nothing happens on its own. If the diagram looks stuck, it is waiting for you
+to press Next.</p>
+<p><b>Back</b> and <b>|&lt;</b> step backwards, replaying what came back rather
+than asking again, so you can go over a hop twice without changing anything.
+<b>Play</b> presses Next for you. Right arrow or space is Next, left arrow is
+Back, and Home returns to the start, so a presenter remote works.</p>
 
 <h2 id="reading">Reading the diagram</h2>
 <table>
@@ -105,7 +115,7 @@ dig www.ohio.edu</pre>
 </ul>
 
 <h2 id="terminal">The built in terminal</h2>
-<p>The floating terminal takes a useful subset of dig.</p>
+<p>Open it from the menu under Advanced. It takes a useful subset of dig.</p>
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>dig &lt;name&gt; [type]</code></td><td>Walk it from the root</td></tr>

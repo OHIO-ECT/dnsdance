@@ -5,7 +5,8 @@
 (function (NS) {
   'use strict';
 
-  var screen, input, box, restore;
+  var screen, input, box;
+  var ready = false;
   var history = [];
   var histAt = -1;
 
@@ -91,33 +92,38 @@
     bar.addEventListener('pointercancel', end);
   }
 
+  /* The diagram reserves room for the terminal, so opening and closing it has
+     to tell the renderer to refit. */
+  function open(on) {
+    if (!box) { return; }
+    box.classList.toggle('is-min', !on);
+    document.documentElement.classList.toggle('dd-term-min', !on);
+    if (ready && NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
+    if (on && input) { input.focus(); }
+  }
+
+  function isOpen() {
+    return !!box && !box.classList.contains('is-min');
+  }
+
   function init() {
     box = document.getElementById('dd-term');
     screen = document.getElementById('dd-screen');
     input = document.getElementById('dd-cmdline');
-    restore = document.getElementById('dd-termrestore');
     var bar = document.getElementById('dd-termbar');
-    var min = document.getElementById('dd-term-min');
+    var closeBtn = document.getElementById('dd-term-close');
     if (!box || !screen || !input) { return; }
 
     banner();
     drag(bar);
 
-    min.addEventListener('click', function () {
-      box.classList.add('is-min');
-      restore.classList.add('is-on');
-      /* The diagram reserves room for the terminal. Minimised, it does not
-         need to, and the walk gets the whole pane. */
-      document.documentElement.classList.add('dd-term-min');
-      if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
-    });
-    restore.addEventListener('click', function () {
-      box.classList.remove('is-min');
-      restore.classList.remove('is-on');
-      document.documentElement.classList.remove('dd-term-min');
-      if (NS.ui && NS.ui.refresh) { NS.ui.refresh(); }
-      input.focus();
-    });
+    /* Closed to begin with. The walk owns the canvas; the terminal is a tool
+       you ask for from the menu, and while it is shut the diagram gets the
+       whole pane back. */
+    open(false);
+    ready = true;
+
+    closeBtn.addEventListener('click', function () { open(false); });
 
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
@@ -141,5 +147,8 @@
     });
   }
 
-  NS.term = { init: init, print: print, clear: clear, submit: submit };
+  NS.term = {
+    init: init, print: print, clear: clear, submit: submit,
+    open: open, isOpen: isOpen
+  };
 })(window.DnsDance = window.DnsDance || {});
