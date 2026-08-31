@@ -36,11 +36,17 @@ is not installed on the host and nothing here needs it.</p>
   <tr><td><code>app/fmt.py</code></td><td>dig shaped output from a dnspython message.</td></tr>
   <tr><td><code>app/cmd.py</code></td><td>Parses a typed command line into structured parameters. Never a shell.</td></tr>
   <tr><td><code>app/guard.py</code></td><td>Token buckets, target validation, name validation, caps.</td></tr>
+  <tr><td><code>app/dnssec.py</code></td><td>The chain of trust, verified against the IANA root anchors.</td></tr>
+  <tr><td><code>app/models.py</code></td><td>Request schemas.</td></tr>
   <tr><td><code>app/main.py</code></td><td>Routes, presets, resolver list, state sanitising.</td></tr>
   <tr><td><code>static/src/model.js</code></td><td>Hops into nodes and numbered arrows. Row and column allocation.</td></tr>
   <tr><td><code>static/src/render.js</code></td><td>The SVG, with progressive reveal.</td></tr>
   <tr><td><code>static/src/steps.js</code></td><td>The cursor, the two stepping models, the step cache.</td></tr>
   <tr><td><code>static/src/learned.js</code></td><td>The right hand pane and its live TTL countdown.</td></tr>
+  <tr><td><code>static/src/ui.js</code></td><td>Toolbar, step controls, narration, URL sync.</td></tr>
+  <tr><td><code>static/src/term.js</code></td><td>Terminal drag, resize and history. Closed until the menu opens it.</td></tr>
+  <tr><td><code>static/src/menu.js</code></td><td>The drawer and the modals.</td></tr>
+  <tr><td><code>static/iz.css</code></td><td>Vendored copy of the shared ECT stylesheet. Not authored here.</td></tr>
 </table>
 <p><code>walk.py</code> and <code>model.js</code> are the two files that earn
 comments. Everything else is DOM or plumbing.</p>
@@ -48,11 +54,13 @@ comments. Everything else is DOM or plumbing.</p>
 <h2 id="invariants">Invariants</h2>
 
 <h3>The server holds no session state</h3>
-<p>The browser posts the walk state back on every step. That is why this runs
-correctly with any number of workers, and why a reload never resumes half a
-walk. The state arriving from the browser is untrusted: <code>_sanitize</code>
-in <code>main.py</code> revalidates every address and every bound before it is
-used.</p>
+<p>The browser posts the walk state back on every step, so a reload never
+resumes half a walk and the walk itself does not care which process answers it.
+That is not a licence to add workers: the host wide rate limit is a module level
+token bucket, so the deployment is one worker on purpose. See below.</p>
+<p>The state arriving from the browser is untrusted. <code>_sanitize</code> in
+<code>main.py</code> revalidates every address and every bound before any of it
+is used.</p>
 
 <h3>The walk logic exists once</h3>
 <p>Deciding what to ask next lives in <code>walk.py</code> and nowhere else. The
@@ -82,6 +90,52 @@ hop is in the list the state has moved past it, and re-asking from the state
 after it would send the following question instead. Only live stepping fills
 those snapshots in, so re-ask is offered only in live mode.</p>
 
+<h3>The resolver's cache travels in the walk state</h3>
+<p>Caching is the lesson, so there is a resolver cache, and the records in it
+came off the wire with their real TTLs. It lives in the state the browser posts
+back, never in the process, which is what lets <code>+ Client</code> show a
+second person answered from it. <code>_sane_cache</code> in
+<code>main.py</code> rebuilds it entry by entry rather than trusting what
+arrives, because a browser could otherwise hand the tool an address to go and
+query. A dropped entry costs one extra real query and nothing else.</p>
+
+<h3>A cache hit is an answer</h3>
+<p>It routes through <code>_advance</code> like any other answer. Marking it done
+directly was tried, and a hit on a nameserver address in the middle of a glue
+detour then ended the walk instead of resuming the question it had suspended.</p>
+
+<h3>A CNAME answered completely in one message is an answer, not a chase</h3>
+<p>A recursive resolver returns the alias and the target's record together.
+Treating that as an unfinished CNAME sends the walk back to the root for a name
+that was already resolved.</p>
+
+<h3>Chain ids only ever increase</h3>
+<p>A glue detour opens a chain and resuming restores the previous id, so a
+counter that decrements hands the same id to a later alias.</p>
+
+<h3>A query setting re-runs the query</h3>
+<p>The walk state is built once in <code>walk.start</code> and cannot be
+retrofitted, so name, type, mode, DNSSEC, address family, step mode and the
+resolver choice all go through <code>requery</code> in <code>ui.js</code>.
+Changing one and leaving the old walk on screen under the new badge reads as a
+broken toggle, which is exactly how it was reported.</p>
+
+<h3>Next is the only control, so it has to be alive with no walk</h3>
+<p>There is no Run button. The first press of Next starts the walk and the rest
+step it, so the old rule of disabling Next whenever there is no plan now locks
+the tool shut. <code>ui.js</code> keeps <code>asked</code>, the signature of the
+question the drawn walk was started from, which is what makes retyping the Name
+and pressing Next start a new walk rather than step the old one, and what brings
+Next back to life after a finished walk. Compare against <code>asked</code>
+rather than <code>plan.qname</code>: a reverse lookup legitimately disagrees,
+because the server rewrites <code>8.8.8.8</code> into
+<code>8.8.8.8.in-addr.arpa</code>.</p>
+
+<h3>Failure stays specific</h3>
+<p>REFUSED from a lame server and a timeout from a dead one must not collapse
+into one state. On failover, report the last real failure rather than the last
+attempt.</p>
+
 <h3>One worker, on purpose</h3>
 <p>The host wide rate limit is a module level token bucket, which is correct
 only because <code>--workers 1</code>. If that ever becomes two, the host limit
@@ -98,6 +152,7 @@ throughout.</p>
   <tr><td>Hops per walk</td><td>24</td><td>Loop backstop</td></tr>
   <tr><td>CNAMEs</td><td>8</td><td>Alias loop backstop</td></tr>
   <tr><td>Nameserver lookups</td><td>3</td><td>Glue detour recursion backstop</td></tr>
+  <tr><td>Cache entries per walk</td><td>64</td><td>The cache rides in the posted state, so it has to stay small</td></tr>
   <tr><td>Private address targets</td><td>Refused</td><td>Otherwise the tool probes the internal network from a public URL</td></tr>
 </table>
 <p>127.0.0.53 and 127.0.0.54 are allowed through the private address rule on
@@ -164,8 +219,12 @@ ellipsis anywhere in the shipped files.</p>
   <code>html[data-theme="dark"]</code> redefines it, and the same block is
   duplicated under <code>prefers-color-scheme</code>. Never define a colour only
   inside a media query.</li>
-  <li>Only accessibility preferences persist in localStorage. Query state lives
-  in the URL.</li>
+  <li>Four keys persist in localStorage: the three accessibility preferences
+  and <code>dnsdance.intro</code>, which records that Getting Started has been
+  shown once. Query state lives in the URL instead, so a link opens the exact
+  walk it promises.</li>
+  <li><code>iz.css</code> is vendored, not authored here. Do not reformat it.
+  <code>scan.py</code> exempts it from the dash rule.</li>
   <li>Comment non obvious mechanics only.</li>
   <li>Do not commit unless asked. <code>git-go.sh</code> is the user's to
   run.</li>
@@ -173,9 +232,12 @@ ellipsis anywhere in the shipped files.</p>
 
 <h2 id="notrying">Things deliberately not done</h2>
 <ul>
-  <li><b>No server side cache.</b> Every walk starts cold from the root hints.
-  A cache would make the tool faster and the lesson worse, because the whole
-  point is watching the full path at least once.</li>
+  <li><b>No cache in the server process.</b> What was rejected was a cache that
+  made the tool quietly faster, because the point is watching the full path at
+  least once. There <em>is</em> a resolver cache, because caching is the lesson,
+  and it lives in the walk state the browser posts back. The records in it came
+  off the wire and their TTLs are real, so answering from it is caching rather
+  than simulation, and the server goes on holding nothing between requests.</li>
   <li><b>No zone file or named.conf parsing.</b> Different tool.</li>
   <li><b>No wire level packet layout.</b> That is Bytewise.</li>
   <li><b>No simulated worlds, faults, scoring or share codes.</b> That is

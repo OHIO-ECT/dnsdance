@@ -29,31 +29,6 @@
   </div>
 
   <div class="tools">
-    <label for="dd-name" class="dd-lbl">Name</label>
-    <input id="dd-name" class="dd-input" type="text" autocomplete="off" spellcheck="false"
-           autocapitalize="off" value="www.ohio.edu" aria-label="Name to look up">
-    <label for="dd-type" class="dd-lbl">Type</label>
-    <select id="dd-type" class="dd-sel" title="Record type">
-      <option>A</option>
-      <option>AAAA</option>
-      <option>NS</option>
-      <option>MX</option>
-      <option>TXT</option>
-      <option>SOA</option>
-      <option>CNAME</option>
-      <option>DS</option>
-      <option>DNSKEY</option>
-      <option>PTR</option>
-      <option>SRV</option>
-      <option>CAA</option>
-    </select>
-    <label for="dd-mode" class="dd-lbl">Mode</label>
-    <select id="dd-mode" class="dd-sel" title="How the question gets asked">
-      <option value="iterative">Iterative</option>
-      <option value="recursive">Recursive</option>
-      <option value="direct">Direct</option>
-    </select>
-    <button type="button" class="btn-primary" data-act="run" title="Start the walk">Run</button>
     <div id="dd-menu-wrap">
       <button type="button" class="btn-tertiary" id="dd-menu-btn"
               aria-haspopup="true" aria-expanded="false" title="Menu" aria-label="Menu">&#9776;</button>
@@ -62,11 +37,38 @@
   </div>
 </header>
 
+<div id="dd-query">
+  <label for="dd-name" class="dd-lbl">Name</label>
+  <input id="dd-name" class="dd-input" type="text" autocomplete="off" spellcheck="false"
+         autocapitalize="off" value="google.com" aria-label="Name to look up">
+  <label for="dd-type" class="dd-lbl">Type</label>
+  <select id="dd-type" class="dd-sel" title="Record type">
+    <option>A</option>
+    <option>AAAA</option>
+    <option>NS</option>
+    <option>MX</option>
+    <option>TXT</option>
+    <option>SOA</option>
+    <option>CNAME</option>
+    <option>DS</option>
+    <option>DNSKEY</option>
+    <option>PTR</option>
+    <option>SRV</option>
+    <option>CAA</option>
+  </select>
+  <label for="dd-mode" class="dd-lbl">Mode</label>
+  <select id="dd-mode" class="dd-sel" title="Who does the walking">
+    <option value="iterative">DNS Server</option>
+    <option value="recursive">DNS Client</option>
+  </select>
+</div>
+
 <div id="dd-bar">
   <div class="dd-steps">
     <button type="button" class="dd-sbtn" data-act="first" title="Back to the first step">|&lt;</button>
     <button type="button" class="dd-sbtn" data-act="back" title="Previous step">&lt; Back</button>
-    <button type="button" class="dd-sbtn is-primary" data-act="next" title="Send the next query">Next &gt;</button>
+    <button type="button" class="dd-sbtn is-primary" data-act="next"
+            title="Send the next query. The first press starts the walk">Next &gt;</button>
     <button type="button" class="dd-sbtn" data-act="play" title="Step automatically">Play</button>
     <button type="button" class="dd-sbtn" data-act="reset" title="Clear and start over">Reset</button>
     <button type="button" class="dd-sbtn" data-act="add-client"
@@ -78,7 +80,7 @@
   <div id="dd-resolvers"></div>
   <span id="dd-pick"></span>
   <div id="dd-score" class="dd-score"></div>
-  <div id="dd-note"><span class="dd-note-idle">Pick a name and press Run. Each step sends a real query from this server.</span></div>
+  <div id="dd-note"><span class="dd-note-idle">Pick a name and press Next. Each step sends a real query from this server.</span></div>
   <div id="dd-cmd" class="dd-cmd"></div>
 </div>
 

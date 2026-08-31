@@ -21,14 +21,17 @@
 <main class="doc-body">
 
 <h2 id="setup">Before the lecture</h2>
-<p>Open the tool, press Run once on the default name, and let it finish. That
-warms nothing on the tool's side, because there is no cache here, but it does
+<p>Open the tool and walk the default name to the end with Next. That warms
+nothing for later, because every walk starts with an empty cache, but it does
 confirm the network is working before thirty people are watching.</p>
+<p>Next is the only control that has to be pressed. The first press starts the
+walk and each one after it takes a single hop, so the tool never moves on its
+own and a pause in the room costs nothing.</p>
 <p>Set Step mode in the menu. <b>Live</b> sends a query the moment you press
 Next, which is the honest version and the one worth using. <b>Prefetched</b>
-runs the whole walk on Run and then steps through what came back, so nothing can
-stall mid sentence. If the room's network is unreliable, use Prefetched and say
-so.</p>
+runs the whole walk on the first press and then steps through what came back,
+so nothing can stall mid sentence. If the room's network is unreliable, use
+Prefetched and say so.</p>
 <p>Every query setting lives in the URL, so you can prepare a link per slide and
 paste it in. <code>?q=www.ohio.edu&amp;t=A&amp;m=iterative</code> is the whole
 grammar.</p>
@@ -40,14 +43,15 @@ land.</p>
 <table>
   <tr><th>Example</th><th>The point</th></tr>
   <tr>
-    <td><code>www.ohio.edu A</code>, iterative</td>
+    <td><code>www.ohio.edu A</code>, DNS Server</td>
     <td>The full walk, and it contains both awkward cases at once: a referral
-    with no glue, and a CNAME that crosses into another zone. Nine queries.</td>
+    with no glue, and a CNAME that crosses into another zone. Eight real
+    queries, eighteen arrows.</td>
   </tr>
   <tr>
-    <td><code>ohio.edu NS</code>, iterative</td>
-    <td>The short honest walk. Root, TLD, done. Use this one first if the nine
-    query version is too much at once.</td>
+    <td><code>ohio.edu NS</code>, DNS Server</td>
+    <td>The short honest walk. Root, TLD, done. Use this one first if the
+    eight query version is too much at once.</td>
   </tr>
   <tr>
     <td><code>cloudflare.com A</code>, DNSSEC on</td>
@@ -63,7 +67,7 @@ land.</p>
     <td>NXDOMAIN arrives with the authoritative bit set. It is an answer.</td>
   </tr>
   <tr>
-    <td><code>www.ohio.edu A</code>, recursive</td>
+    <td><code>www.ohio.edu A</code>, DNS Client</td>
     <td>The same name as the first example, in two arrows. Run it immediately
     after the first and the contrast does the teaching.</td>
   </tr>
@@ -97,16 +101,32 @@ behind a name, and it is a real design tradeoff rather than a mistake.</p>
 
 <h3>The end</h3>
 <p>Read the closing line: how many real queries, how many milliseconds. Then
-switch Mode to Recursive and press Run on the same name. Two arrows. Ask what
-happened to the other seven.</p>
+switch Mode to DNS Client on the same name. Changing the mode re-runs it where
+it stands, so this is one click. Two arrows. Ask what happened to the other
+seven.</p>
+
+<h3>The second client</h3>
+<p>When a DNS Server walk has finished, press <b>+ Client</b>. A second person
+appears to the left of the first and asks the same resolver the same question,
+and the resolver's own memory appears above it holding what the first walk
+taught it.</p>
+<p>Step it with Next as before. The arrows are drawn, but the <b>Queries</b>
+count does not move and a <b>From cache</b> count appears beside it, because no
+packet left the building. This is the payoff for having watched the long
+version: the first student in the building pays for the walk and nobody after
+them does. The narration gives the seconds that answer has left, which is the
+number to point at, because when they run out the walk happens again.</p>
+<p><b>Watch</b> then re-asks every twenty seconds and records what each run
+cost, so a short answer TTL can be watched running out while the delegation
+above it stays good for two days.</p>
 
 <h3>The right hand pane</h3>
 <p>Point at the TTLs counting down. The root referral is good for two days, so
-that nine query walk happens roughly never in practice. Almost every real lookup
-starts partway down. This is the moment caching stops being an abstraction.</p>
+that eight query walk happens roughly never in practice. Almost every real
+lookup starts partway down. This is the moment caching stops being an abstraction.</p>
 
 <h2 id="dnssec">The validation demo</h2>
-<p>Switch to Recursive mode and use the resolver buttons in the status bar. Ask
+<p>Switch to DNS Client mode and use the resolver buttons in the status bar. Ask
 the same question of Google at 8.8.8.8 and of the campus resolver at
 132.235.9.75.</p>
 <p>Google validates DNSSEC and returns SERVFAIL for a zone whose signatures do
@@ -144,9 +164,12 @@ second per visitor, so a class of thirty all clicking at once will be fine but a
 script will get a plain refusal rather than a stall. Queries aimed at private
 address space are refused, so the tool cannot be pointed at the internal
 network.</p>
-<p>There is no cache on the server. Every walk starts from the root hints, which
-is why the numbers on screen are the cold path every time. Real resolvers are
-faster than this, and that is the point of the right hand pane.</p>
+<p>Nothing is cached between walks, so the numbers on screen are the cold path
+every time. Real resolvers are faster than this, and that is the point of the
+right hand pane and of the second client.</p>
+<p>The cache that <b>+ Client</b> answers from is real, with the TTLs that came
+off the wire, but it belongs to the walk on screen rather than to the server.
+Press Reset or ask a different question and it is gone.</p>
 
 </main>
 

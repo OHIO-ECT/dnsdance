@@ -132,7 +132,7 @@ body {
   gap: 10px;
   padding: 0 14px;
   background: var(--dd-panel);
-  border-bottom: 2px solid var(--dd-accent);
+  border-bottom: 1px solid var(--dd-hairline);
 }
 #dd-toolbar .brand { display: flex; align-items: center; gap: 8px; }
 .brand-mark { height: 26px; width: auto; border-radius: 4px; }
@@ -210,6 +210,20 @@ html[data-theme="dark"] .btn-primary { color: #10201a; }
 
 /* ---- status bar and step controls ------------------------------------- */
 
+/* The question row. It sits above the step controls so a class reads what
+   is being asked before it reads how to walk through it, and it carries the
+   accent rule that used to sit under the toolbar. */
+#dd-query {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  background: var(--dd-panel);
+  border-bottom: 2px solid var(--dd-accent);
+}
+
 #dd-bar {
   flex: 0 0 auto;
   background: var(--dd-bg-alt);
@@ -236,6 +250,11 @@ html[data-theme="dark"] .btn-primary { color: #10201a; }
 .dd-sbtn:disabled { opacity: 0.4; cursor: not-allowed; }
 .dd-sbtn.is-primary { background: var(--dd-accent); color: #fff; border-color: var(--dd-accent); }
 html[data-theme="dark"] .dd-sbtn.is-primary { color: #10201a; }
+/* The generic hover recolours the label to the accent, which on Next is the
+   same green as its own background. A presenter's pointer rests on Next
+   between clicks, so that blanked the one button the tool depends on. */
+.dd-sbtn.is-primary:hover:not(:disabled) { color: #fff; border-color: var(--dd-accent); }
+html[data-theme="dark"] .dd-sbtn.is-primary:hover:not(:disabled) { color: #10201a; }
 .dd-sbtn.is-on { background: var(--dd-sel); border-color: var(--dd-accent); }
 
 .dd-counter {
@@ -991,6 +1010,7 @@ html.dd-nohdr #dd-toolbar .brand-text-full { display: none; }
 html.dd-nohdr #dd-toolbar .brand-text-short { display: inline; }
 html.dd-nohdr #dd-toolbar .brand-text { font-size: 15px; }
 html.dd-nohdr .dd-score { display: none; }
+html.dd-nohdr #dd-query { padding: 4px 14px; }
 
 @media (max-width: 900px) {
   .dd-app { grid-template-columns: 1fr; grid-template-rows: 1fr 220px; }

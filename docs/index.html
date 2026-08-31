@@ -42,32 +42,34 @@ shows you the referrals as they arrive. The distinction matters, because the
 referral <em>is</em> the mechanism. Everything students need to understand about
 delegation lives in the part a browser cannot reach.</p>
 
-<h2 id="modes">The three modes</h2>
+<h2 id="modes">The modes</h2>
 <table>
   <tr><th>Mode</th><th>What it sends</th><th>What you see</th></tr>
   <tr>
-    <td><b>Iterative</b></td>
+    <td><b>DNS Server</b></td>
     <td>The walk. Root, then the TLD, then the zone, recursion desired clear.</td>
     <td>The full dance. This is the main event.</td>
   </tr>
   <tr>
-    <td><b>Recursive</b></td>
+    <td><b>DNS Client</b></td>
     <td>One question to one recursive resolver, recursion desired set.</td>
     <td>Two arrows. Everything else happened out of sight.</td>
   </tr>
   <tr>
-    <td><b>Direct</b></td>
-    <td>One question to one named server.</td>
+    <td><b>Direct</b>, terminal only</td>
+    <td>One question to one named server, typed as
+    <code>dig @server name</code>.</td>
     <td>One exchange and the raw response, referral or refusal included.</td>
   </tr>
 </table>
-<p>Running a name in Iterative and then the same name in Recursive is the
-clearest two minutes in the lesson. Nine arrows become two, and the difference
-is exactly the work the resolver did on the student's behalf.</p>
+<p>Running a name as DNS Server and then the same name as DNS Client is the
+clearest two minutes in the lesson. Eight real queries become one, eighteen
+arrows become two, and the difference is exactly the work the resolver did on
+the student's behalf.</p>
 
 <h2 id="dance">Reading the dance</h2>
 <p>Your browser is bottom left. The box above it is whoever is doing the
-walking, which in Iterative mode is this server acting as a resolver. The
+walking, which in DNS Server mode is this server acting as a resolver. The
 hierarchy stacks down the right, root at the top, the zone you asked about at
 the bottom.</p>
 <p>Arrows are numbered in the order they happened. Odd numbers go out, even

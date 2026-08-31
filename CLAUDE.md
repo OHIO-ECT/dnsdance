@@ -125,13 +125,22 @@ an obvious crash.
    suspended question instead of ending the walk. Marking it done directly was
    tried and quietly truncated the walk.
 11. **A query setting re-runs the query.** The walk state is built once in
-    `walk.start` and cannot be retrofitted, so DNSSEC, address family, step mode
-    and the resolver choice go through `requery` in `ui.js`. Changing one and
-    leaving the old walk on screen with the new badge lit reads as a broken
-    toggle, which is exactly how it was reported.
+    `walk.start` and cannot be retrofitted, so type, mode, DNSSEC, address
+    family, step mode and the resolver choice all go through `requery` in
+    `ui.js`. Changing one and leaving the old walk on screen with the new badge
+    lit reads as a broken toggle, which is exactly how it was reported.
 12. **Failure stays specific.** REFUSED from a lame server and a timeout from a
    dead one must not collapse into one state. On failover, report the last real
    failure rather than the last attempt.
+13. **Next is the only control, so it has to be alive when there is no walk.**
+    There is no Run button. The first press starts the walk, the rest step it,
+    and `ui.js` keeps `asked`, the signature of the question the drawn walk was
+    started from, so retyping the Name and pressing Next starts a new walk
+    rather than stepping the old one and Next comes back to life after a
+    finished walk. Disabling Next whenever there is no plan, which is what the
+    old rule did, now locks the tool shut. Compare against `asked` rather than
+    against `plan.qname`: a reverse lookup legitimately disagrees, because the
+    server rewrites `8.8.8.8` into `8.8.8.8.in-addr.arpa`.
 
 ## 5. Verification
 
@@ -152,7 +161,8 @@ assuming the code broke.
 
 Acceptance cases worth keeping working:
 
-- `www.ohio.edu A` iterative: 9 queries, one glue detour, one CNAME restart
+- `www.ohio.edu A` iterative: 8 queries, 18 arrows, one glue detour, one CNAME
+  restart
 - `www.ohio.edu A` recursive: exactly 1 query
 - `cloudflare.com A` with DNSSEC: DS at every level, RRSIG on the answer
 - `ohio.edu DS` with DNSSEC: NSEC3, state `proven-unsigned`

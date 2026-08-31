@@ -23,6 +23,11 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  /* The question the walk on screen was started from. Run was removed, so
+     Next both starts a walk and advances one, and it needs to know whether
+     the boxes still describe what is drawn. */
+  var asked = null;
+
   function query() {
     return {
       qname: els.name.value.trim(),
@@ -52,12 +57,33 @@
     var p = new URLSearchParams(location.search);
     if (p.get('q')) { els.name.value = p.get('q'); }
     if (p.get('t')) { els.type.value = p.get('t'); }
-    if (p.get('m')) { els.mode.value = p.get('m'); }
+    /* Direct is terminal only now, so a stale ?m=direct link would leave
+       the select with no matching option and post an empty mode. */
+    if (p.get('m')) {
+      els.mode.value = p.get('m');
+      if (!els.mode.value) { els.mode.value = 'iterative'; }
+    }
     if (p.get('f') === '6') { opts.family = 6; }
     if (p.get('d') === '1') { opts.dnssec = true; }
     if (p.get('s') === 'prefetched') { opts.stepMode = 'prefetched'; }
     if (p.get('r')) { opts.resolver = p.get('r'); }
     return !!p.get('q');
+  }
+
+  function signature(q) {
+    return q.qname.toLowerCase() + '|' + q.qtype + '|' + q.mode;
+  }
+
+  /* True once the boxes have moved off the question that is drawn. */
+  function changed() {
+    return asked !== null && asked !== signature(query());
+  }
+
+  /* One press of Next: start the walk, restart it on a new question, or
+     take the next hop of the one already running. */
+  function ask() {
+    if (!NS.steps.run.plan || changed()) { run(); return; }
+    NS.steps.next();
   }
 
   function run() {
@@ -66,6 +92,7 @@
       note('Type a name to look up first.', true);
       return;
     }
+    asked = signature(q);
     writeUrl();
     NS.render.resetView();
     NS.steps.begin(q, opts.stepMode).then(function () {
@@ -76,6 +103,11 @@
         els.type.value = plan.qtype;
       }
     });
+  }
+
+  function syncNext() {
+    var r = NS.steps.run;
+    els.next.disabled = r.busy || (!!r.plan && r.atEnd() && !changed());
   }
 
   function note(html, bad) {
@@ -102,7 +134,7 @@
     if (mode === 'recursive') {
       return 'Done. One question out, one answer back. The resolver did the '
         + 'whole walk on your behalf, and you saw none of it. Run the same '
-        + 'name in Iterative mode to see what it actually took.';
+        + 'name in DNS Server mode to see what it actually took.';
     }
     if (mode === 'direct') {
       return 'Done. One question, one server, one response, exactly as typed.';
@@ -151,7 +183,7 @@
     if (r.error) {
       note(esc(r.error), true);
     } else if (!r.plan) {
-      note('<span class="dd-note-idle">Pick a name and press Run. Each press '
+      note('<span class="dd-note-idle">Pick a name and press Next. Each press '
         + 'of Next moves one arrow, and every question is a real query from '
         + 'this server.</span>');
     } else {
@@ -160,7 +192,7 @@
 
     els.first.disabled = r.busy || r.cursor <= 0;
     els.back.disabled = r.busy || r.cursor <= 0;
-    els.next.disabled = r.busy || !r.plan || r.atEnd();
+    syncNext();
     els.play.disabled = !r.plan || r.atEnd();
     els.addClient.disabled = r.busy || !r.plan || !r.done
       || r.plan.mode !== 'iterative';
@@ -313,11 +345,10 @@
       var t = e.target.closest ? e.target.closest('[data-act]') : null;
       if (!t) { return; }
       var act = t.getAttribute('data-act');
-      if (act === 'run') { run(); }
-      else if (act === 'next') { NS.steps.next(); }
+      if (act === 'next') { ask(); }
       else if (act === 'back') { NS.steps.back(); }
       else if (act === 'first') { NS.steps.first(); }
-      else if (act === 'reset') { NS.steps.run.reset(); refresh(); }
+      else if (act === 'reset') { asked = null; NS.steps.run.reset(); refresh(); }
       else if (act === 'add-client') { NS.steps.addClient(query()); }
       else if (act === 'copy-cmd') { copyCommand(t); }
       else if (act === 'watch') { NS.steps.watch(query(), 20); }
@@ -338,13 +369,14 @@
     els.name.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { run(); }
     });
+    els.name.addEventListener('input', syncNext);
     document.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'dd-pick-sel') {
         NS.steps.setPrefer(e.target.value);
       }
     });
-    els.mode.addEventListener('change', function () { writeUrl(); refresh(); });
-    els.type.addEventListener('change', writeUrl);
+    els.mode.addEventListener('change', requery);
+    els.type.addEventListener('change', requery);
 
     /* Arrow keys drive the walk, so a presenter remote works. Not while the
        focus is in a text field, or typing a name becomes impossible. */
@@ -352,7 +384,7 @@
       var tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'select' || tag === 'textarea') { return; }
       if (e.key === 'ArrowRight' || e.key === ' ') {
-        NS.steps.next(); e.preventDefault();
+        ask(); e.preventDefault();
       } else if (e.key === 'ArrowLeft') {
         NS.steps.back(); e.preventDefault();
       } else if (e.key === 'Home') {

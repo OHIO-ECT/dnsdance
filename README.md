@@ -14,6 +14,9 @@ with the records it carried, the bytes it took and the milliseconds it cost.
 Press Next again and the walk moves to the TLD. And so on down to the
 authoritative server that finally answers.
 
+Next is the only control that matters. The first press starts the walk, every
+press after it takes one hop, and nothing happens on its own.
+
 Nothing is simulated. There is no generated world, no injected fault, no script.
 The names are real, the servers are the ones actually running those zones today,
 and every step prints the exact `dig` command that reproduces it so a student
@@ -30,17 +33,20 @@ dnsdance runs server side with unrestricted access to port 53, so it sends the
 queries a resolver sends and shows the referrals as they arrive. The referral
 *is* the mechanism, so this is the whole difference.
 
-## The three modes
+## The modes
+
+The pulldown names them for who is doing the work, because that is the whole
+distinction and it is one bit on the wire.
 
 | Mode | Sends | Shows |
 |---|---|---|
-| **Iterative** | The walk: root, TLD, zone, `rd` clear | The full dance |
-| **Recursive** | One question to one resolver, `rd` set | Two arrows, everything else hidden |
-| **Direct** | One question to one named server | One exchange, raw |
+| **DNS Server** | The walk: root, TLD, zone, `rd` clear | The full dance |
+| **DNS Client** | One question to one resolver, `rd` set | Two arrows, everything else hidden |
+| **Direct**, terminal only | One question to one named server, `dig @server name` | One exchange, raw |
 
-Running a name in Iterative and then the same name in Recursive is the lesson in
-two clicks: nine arrows become two, and the difference is exactly what the
-resolver did on your behalf.
+Running a name as DNS Server and then the same name as DNS Client is the lesson
+in two clicks: eight real queries become one, eighteen arrows become two, and
+the difference is exactly what the resolver did on your behalf.
 
 ## Three things the real internet gives us for free
 
@@ -100,9 +106,16 @@ queries per second in total and 5 per second per visitor, and refuses to query
 private or reserved address space. `127.0.0.53` is allowed on purpose because
 the local stub is a useful demo.
 
-There is no cache on the server. Every walk starts cold from the root hints,
-which is why the times on screen are the cold path. The pane on the right shows
-what a warm resolver would have skipped.
+A fresh walk starts cold from the root hints, which is why the times on screen
+are the cold path, and the pane on the right shows what a warm resolver would
+have skipped.
+
+The resolver's cache is real, but it travels inside the walk state the browser
+posts back rather than living in the process, so the server still holds nothing
+between requests and `+ Client` can show a second person answered from it with
+the TTLs that came off the wire. `main.py` rebuilds that cache entry by entry
+rather than trusting what arrives, because a browser could otherwise hand the
+tool an address to go and query.
 
 ## Documentation
 

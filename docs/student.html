@@ -24,9 +24,9 @@
 <p>dnsdance sends real DNS queries and draws each answer as it arrives. You
 drive it, one query at a time.</p>
 <ol>
-  <li>A name is already in the box at the top. Press <b>Run</b>.</li>
-  <li>Now press <b>Next &gt;</b>, and keep pressing it. Every press sends one
-  real query from the server this page runs on, and draws one more arrow.</li>
+  <li>A name is already in the box at the top. Press <b>Next &gt;</b>.</li>
+  <li>Keep pressing it. Every press sends one real query from the server this
+  page runs on, and draws one more arrow.</li>
   <li>After each press, read the sentence under the buttons. It says what just
   happened.</li>
 </ol>
@@ -41,7 +41,7 @@ Back, and Home returns to the start, so a presenter remote works.</p>
 <table>
   <tr><th>What you see</th><th>What it means</th></tr>
   <tr><td>Your browser, bottom left</td><td>You. You asked one question and you will get one answer.</td></tr>
-  <tr><td>The box above it</td><td>Whoever does the walking. In Iterative mode that is this server, standing in for your resolver.</td></tr>
+  <tr><td>The box above it</td><td>Whoever does the walking. In DNS Server mode that is this server, standing in for your resolver.</td></tr>
   <tr><td>Boxes down the right</td><td>The hierarchy. Root at the top, then the TLD, then the zone you asked about.</td></tr>
   <tr><td>Odd numbered arrows</td><td>A question going out.</td></tr>
   <tr><td>Even numbered arrows</td><td>The response coming back.</td></tr>
@@ -91,9 +91,21 @@ worth thinking about.</p>
 counting down. At the bottom it tells you how many hops a repeat lookup would
 skip while those records are still alive.</p>
 <p>A root referral lives for two days. A TLD referral lives for two days. So the
-nine query walk you just watched is a once per two days event, and almost every
-real lookup starts partway down the tree. Run the same name twice through a
+eight query walk you just watched is a once per two days event, and almost
+every real lookup starts partway down the tree. Run the same name twice through a
 recursive resolver and compare the times.</p>
+<p>Press <b>+ Client</b> when a walk has finished. A second person appears next
+to you and asks the same resolver the same question. Step them through with
+Next: the arrows are still drawn, but the <b>Queries</b> count does not move at
+all and a <b>From cache</b> count appears instead, because the resolver already
+knew and no packet left the building. That is the whole reason DNS is fast,
+drawn rather than asserted.</p>
+<p>Read the sentence it prints. It tells you how many seconds that answer has
+left. When they run out, the walk happens again.</p>
+<p><b>Watch</b> asks the same question again every twenty seconds and records
+what each run cost. Leave it running on a name with a short answer TTL and the
+cost jumps back up at the moment the record expires, while the delegation above
+it is still good for two days.</p>
 
 <h2 id="commands">Doing it yourself</h2>
 <p>Every step prints the command that reproduces it. Open a terminal and try

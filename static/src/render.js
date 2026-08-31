@@ -848,7 +848,7 @@
      asked yet but the client and resolver are on screen. */
   function draw(host, run) {
     if (!run || !run.plan) {
-      empty(host, 'Nothing asked yet. Press Run and the dance appears here.');
+      empty(host, 'Nothing asked yet. Press Next and the dance appears here.');
       return;
     }
     var graph = NS.model.build(run);
@@ -976,7 +976,7 @@
     }
 
     if (box.x0 > box.x1) {
-      empty(host, 'Nothing asked yet. Press Run and the dance appears here.');
+      empty(host, 'Nothing asked yet. Press Next and the dance appears here.');
       return;
     }
 

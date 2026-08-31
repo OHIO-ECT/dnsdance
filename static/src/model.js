@@ -157,7 +157,7 @@
 
     add(CLIENT, {
       key: CLIENT, role: 'client', row: null, col: 0, chain: 0, seat: 1,
-      title: 'You', name: 'your browser', sub: 'pressed Run', step: 0
+      title: 'You', name: 'your browser', sub: 'pressed Next', step: 0
     });
 
     var resolverLabel = 'dnsdance';
