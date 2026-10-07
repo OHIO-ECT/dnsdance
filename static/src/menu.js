@@ -375,37 +375,46 @@
       + 'dig +trace www.ohio.edu</pre>');
   }
 
-  /* Laid out like ENE's about box: a tagline, then subheaded blocks, with each
-     link showing its own URL as the visible text so it survives a projector
-     and a screenshot. */
+  /* The standard ECT About box, src/iz-about.js, vendored like iz.css. It
+     reads Dark only from data-theme="dark", so Auto on a dark system is
+     passed in. A page cached from before its script tag loads it on demand. */
+  var ABOUT = {
+    name: 'DNS Dance',
+    sub: 'Live DNS resolution, one hop at a time',
+    about: [
+      'A lecture tool that walks a real name down the real DNS hierarchy and '
+        + 'draws each referral as it arrives. Every step is a real query, and '
+        + 'prints the exact dig command that reproduces it.',
+      'Queries are sent from this server over UDP and TCP port 53, directly '
+        + 'to the nameservers shown. Nothing is sent from your browser, and no '
+        + 'query is logged against you.'
+    ],
+    logo: 'images/ducky-small-clear-network-dnsdance.png',
+    ohioLogo: 'images/Ohio-Primary-Logo.png',
+    dark: function () {
+      var t = document.documentElement.getAttribute('data-theme');
+      if (t === 'dark') { return true; }
+      if (t === 'light') { return false; }
+      return !!(window.matchMedia
+        && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    },
+    hiVis: function () {
+      return document.documentElement.classList.contains('dd-hivis');
+    },
+    fontSize: function () {
+      var px = parseFloat(getComputedStyle(document.body).fontSize) || 16;
+      return 13 * px / 16;
+    }
+  };
+
   function about() {
-    showModal('<h2>About DNS Dance</h2>'
-      + '<p><strong>DNS Dance</strong> - live DNS resolution, one hop at a '
-      + 'time</p>'
-
-      + '<h3 class="dd-modal-subhead">Author</h3>'
-      + '<ul class="dd-about-authors">'
-      + '<li>Dr. Douglas R. Bowie</li>'
-      + '</ul>'
-
-      + '<h3 class="dd-modal-subhead">J. Warren McClure School of '
-      + 'Emerging&nbsp;Communication&nbsp;Technologies</h3>'
-      + '<p class="dd-about-link"><a href="https://www.ohio.edu/mcclure" '
-      + 'target="_blank" rel="noopener noreferrer">'
-      + 'https://www.ohio.edu/mcclure</a></p>'
-
-      + '<h3 class="dd-modal-subhead">Source code</h3>'
-      + '<p class="dd-about-link">'
-      + '<a href="https://github.com/OHIO-ECT/dnsdance" target="_blank" '
-      + 'rel="noopener noreferrer">https://github.com/OHIO-ECT/dnsdance</a></p>'
-
-      + '<h3 class="dd-modal-subhead">Where the queries go</h3>'
-      + '<p class="dd-about-note">Queries are sent from this server over UDP '
-      + 'and TCP port 53, directly to the nameservers shown. Nothing is sent '
-      + 'from your browser, and no query is logged against you.</p>'
-
-      + '<p class="dd-about-copyright">Copyright 2026 Ohio University, ECT '
-      + 'Department.</p>', 'dd-modal-narrow');
+    if (window.IzAbout) { window.IzAbout.show(ABOUT); return; }
+    var s = document.createElement('script');
+    s.src = 'src/iz-about.js';
+    s.onload = function () {
+      if (window.IzAbout) { window.IzAbout.show(ABOUT); }
+    };
+    document.head.appendChild(s);
   }
 
   function copyLink() {

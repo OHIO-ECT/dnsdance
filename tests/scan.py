@@ -18,8 +18,9 @@ SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "shots", "node_modules"}
 SCAN_EXT = {".py", ".js", ".css", ".html", ".md", ".conf", ".service", ".txt"}
 
 # iz.css is a copy of the shared Izzy stylesheet. It is not ours to reformat,
-# so the dash rule does not apply to it.
-VENDORED = {"static/iz.css", "docs/docs.css"}
+# so the dash rule does not apply to it. iz-about.js is the standard ECT About
+# box, copied byte for byte from OHIO-ECT/nightshift, and is never edited here.
+VENDORED = {"static/iz.css", "docs/docs.css", "static/src/iz-about.js"}
 
 BANNED = {
     "em dash": "—",

@@ -66,6 +66,7 @@ static/src/learned.js   the right hand pane, live TTL countdown
 static/src/term.js      terminal drag, resize, history. Closed until the menu opens it
 static/src/ui.js        toolbar, step controls, narration, URL sync
 static/src/theme.js     theme, high visibility, header hide
+static/src/iz-about.js  vendored copy of the standard ECT About box, never edited here
 static/src/menu.js      drawer and modals
 static/src/app.js       boot
 docs/            index, student, faculty, maintainer
