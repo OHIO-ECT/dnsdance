@@ -83,7 +83,7 @@
       + item('copy-link', 'Copy the link to this query')));
 
     out.push(section('Appearance'));
-    out.push(row('cycle-dark-mode', 'Dark Mode', 'Auto', 'dd-theme-state'));
+    out.push(row('cycle-dark-mode', 'Dark Mode', 'Light', 'dd-theme-state'));
     out.push(submenu('settings', 'Settings',
       row('hivis', 'High Visibility', 'Off', 'dd-hivis-state')
       + row('header', 'Header', 'Shown', 'dd-header-state')

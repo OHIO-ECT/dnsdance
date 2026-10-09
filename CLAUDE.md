@@ -43,6 +43,11 @@ The interface is DigSite's, deliberately, so the two read as siblings.
 - **`:root` defines the full light palette**, `html[data-theme="dark"]`
   redefines it, and the same block is duplicated under `prefers-color-scheme` so
   Auto follows the system. Never define a colour only inside a media query.
+- **Light is the default theme** (user 2026-10-09). `theme.js` keeps it in
+  `DEFAULT_THEME`, index.html ships `data-theme="light"`, and the pill starts at
+  `Light`. The theme is saved only when the visitor cycles it, a chosen Auto as
+  `system`; a stored `auto` predates that (every load used to write it back), so
+  it records no choice and reads as Light.
 
 ## 3. Layout
 

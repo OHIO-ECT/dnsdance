@@ -1,6 +1,11 @@
 /* Theme, high visibility, and header hide. Ported from DigSite unchanged in
    behaviour so the two tools feel identical to use.
 
+   Light is the default (user 2026-10-09: every app defaults to Light). The
+   theme is saved only when the visitor cycles it, and a chosen Auto is stored
+   as 'system'. Until then every load wrote 'auto' back, so a stored 'auto'
+   records nothing anybody chose and reads as Light, as in Nightshift.
+
    These three are the only things dnsdance persists. Query state lives in the
    URL instead, so a link opens the exact walk it promises. */
 (function (NS) {
@@ -9,6 +14,7 @@
   var THEMES = ['auto', 'light', 'dark'];
   var NEXT = { auto: 'dark', dark: 'light', light: 'auto' };
   var LABELS = { auto: 'Auto', dark: 'Dark', light: 'Light' };
+  var DEFAULT_THEME = 'light';
 
   /* dnsdance.intro is not an accessibility preference, but it is the only way
      to know a visitor has been here before, and it is cleared with the rest so
@@ -36,10 +42,10 @@
     clearLocal();
   }
 
-  function applyTheme(t) {
-    if (THEMES.indexOf(t) < 0) { t = 'auto'; }
+  function applyTheme(t, persist) {
+    if (THEMES.indexOf(t) < 0) { t = DEFAULT_THEME; }
     document.documentElement.setAttribute('data-theme', t);
-    set('dnsdance.theme', t);
+    if (persist) { set('dnsdance.theme', t === 'auto' ? 'system' : t); }
   }
 
   function applyHivis(on) {
@@ -52,17 +58,20 @@
     set('dnsdance.header', shown ? '1' : '0');
   }
 
-  function theme() { return get('dnsdance.theme', 'auto'); }
+  function theme() {
+    var t = get('dnsdance.theme', DEFAULT_THEME);
+    return t === 'system' ? 'auto' : (t === 'dark' ? 'dark' : DEFAULT_THEME);
+  }
   function hivis() { return get('dnsdance.hivis', '0') === '1'; }
   function header() { return get('dnsdance.header', '1') === '1'; }
 
   function cycle() {
-    applyTheme(NEXT[theme()] || 'auto');
+    applyTheme(NEXT[theme()] || DEFAULT_THEME, true);
     refreshBadges();
   }
 
   function refreshBadges() {
-    setPill('theme', LABELS[theme()] || 'Auto');
+    setPill('theme', LABELS[theme()] || LABELS[DEFAULT_THEME]);
     setPill('hivis', hivis() ? 'On' : 'Off');
     setPill('header', header() ? 'Shown' : 'Hidden');
   }
@@ -74,7 +83,7 @@
 
   function init() {
     resetFFDefaults();
-    applyTheme(theme());
+    applyTheme(theme(), false);
     applyHivis(hivis());
     applyHeader(header());
   }
@@ -85,6 +94,8 @@
   NS.theme = {
     init: init,
     seenIntro: seenIntro,
+    theme: theme,
+    DEFAULT_THEME: DEFAULT_THEME,
     markIntro: markIntro,
     cycle: cycle,
     refreshBadges: refreshBadges,
