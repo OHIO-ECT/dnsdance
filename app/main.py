@@ -31,7 +31,7 @@ app = FastAPI(title="dnsdance", docs_url=None, redoc_url=None)
 # validates DNSSEC, against the campus resolver, which does not. Asking both the
 # same question about a broken zone is the whole validation lesson in one move.
 RESOLVERS = [
-    {"id": "campus", "label": "Campus", "ip": "132.235.9.75",
+    {"id": "campus", "label": "Campus", "ip": "132.235.132.73",
      "note": "the OU resolver your laptop uses on campus. Does not validate DNSSEC"},
     {"id": "google", "label": "Google", "ip": "8.8.8.8",
      "note": "validates DNSSEC, so a broken zone comes back SERVFAIL"},
@@ -66,7 +66,7 @@ PRESETS = [
              "which is the same mechanism wearing a surprising shape"},
     {"id": "contrast", "label": "What the resolver does for you",
      "qname": "www.ohio.edu", "qtype": "A", "mode": "recursive",
-     "resolver": "132.235.9.75",
+     "resolver": "132.235.132.73",
      "note": "the same name as the first preset, but asked recursively. Two "
              "arrows instead of nine"},
 ]

@@ -11,7 +11,7 @@
     family: 4,
     dnssec: false,
     stepMode: 'live',
-    resolver: '132.235.9.75'
+    resolver: '132.235.132.73'
   };
   var resolvers = [];
   var presets = [];
